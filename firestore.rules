@@ -1,0 +1,234 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all unmatched reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidVehicleProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.vehicleName is string &&
+             data.vehicleName.size() >= 1 &&
+             data.vehicleName.size() <= 60 &&
+             isValidNumber(data.tankCapacityLiters, 10, 200) &&
+             isValidNumber(data.currentFuelLiters, 0, 200) &&
+             data.currentFuelLiters <= data.tankCapacityLiters &&
+             isValidNumber(data.odometerKm, 0, 2000000) &&
+             isValidNumber(data.baselineLPer100Km, 1, 40) &&
+             isValidNumber(data.defaultFuelPricePerLiter, 0, 5000) &&
+             data.currencySymbol is string &&
+             data.currencySymbol.size() >= 1 &&
+             data.currencySymbol.size() <= 5 &&
+             data.unitSystem in ['METRIC', 'IMPERIAL'] &&
+             data.keepScreenAwake is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFuelLog(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.stationName is string &&
+             data.stationName.size() <= 80 &&
+             data.fuelGrade in ['REGULAR', 'PREMIUM', 'DIESEL', 'OTHER'] &&
+             isValidNumber(data.liters, 0.1, 300) &&
+             isValidNumber(data.pricePerLiter, 0, 5000) &&
+             isValidNumber(data.totalCost, 0, 1000000) &&
+             isValidNumber(data.odometerKm, 0, 2000000) &&
+             data.fullTank is bool &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 200)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDestination(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.label is string &&
+             data.label.size() >= 1 &&
+             data.label.size() <= 40 &&
+             data.addressQuery is string &&
+             data.addressQuery.size() >= 1 &&
+             data.addressQuery.size() <= 160 &&
+             data.category in ['HOME', 'WORK', 'FUEL', 'PARKING', 'SERVICE', 'CUSTOM'] &&
+             data.pinned is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTrip(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 60 &&
+             isValidNumber(data.distanceKm, 0, 50000) &&
+             data.durationSeconds is int &&
+             data.durationSeconds >= 0 &&
+             data.durationSeconds <= 864000 &&
+             isValidNumber(data.avgSpeedKmh, 0, 400) &&
+             isValidNumber(data.maxSpeedKmh, 0, 400) &&
+             isValidNumber(data.estimatedFuelLiters, 0, 500) &&
+             isValidNumber(data.estimatedCost, 0, 1000000) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'vehicleName', 'tankCapacityLiters', 'currentFuelLiters',
+                         'odometerKm', 'baselineLPer100Km', 'defaultFuelPricePerLiter',
+                         'currencySymbol', 'unitSystem', 'keepScreenAwake', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'vehicleName', 'tankCapacityLiters', 'currentFuelLiters',
+                         'odometerKm', 'baselineLPer100Km', 'defaultFuelPricePerLiter',
+                         'currencySymbol', 'unitSystem', 'keepScreenAwake', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidVehicleProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidVehicleProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'vehicleName', 'tankCapacityLiters', 'currentFuelLiters',
+                         'odometerKm', 'baselineLPer100Km', 'defaultFuelPricePerLiter',
+                         'currencySymbol', 'unitSystem', 'keepScreenAwake', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /fuel_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(logId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'stationName', 'fuelGrade', 'liters',
+                           'pricePerLiter', 'totalCost', 'odometerKm', 'fullTank',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'stationName', 'fuelGrade', 'liters',
+                           'pricePerLiter', 'totalCost', 'odometerKm', 'fullTank',
+                           'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidFuelLog(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(logId) &&
+                         isValidFuelLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'stationName', 'fuelGrade', 'liters', 'pricePerLiter',
+                           'totalCost', 'odometerKm', 'fullTank', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(logId);
+      }
+
+      match /destinations/{destinationId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(destinationId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(destinationId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'label', 'addressQuery', 'category', 'pinned',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'label', 'addressQuery', 'category', 'pinned',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDestination(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(destinationId) &&
+                         isValidDestination(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'label', 'addressQuery', 'category', 'pinned', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(destinationId);
+      }
+
+      match /trips/{tripId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(tripId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(tripId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'distanceKm', 'durationSeconds',
+                           'avgSpeedKmh', 'maxSpeedKmh', 'estimatedFuelLiters',
+                           'estimatedCost', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'distanceKm', 'durationSeconds',
+                           'avgSpeedKmh', 'maxSpeedKmh', 'estimatedFuelLiters',
+                           'estimatedCost', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTrip(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(tripId) &&
+                         isValidTrip(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(tripId);
+      }
+    }
+  }
+}

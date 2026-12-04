@@ -1,0 +1,268 @@
+{
+  "entities": {
+    "VehicleProfile": {
+      "title": "VehicleProfile",
+      "description": "Primary vehicle configuration and real-time fuel state owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "vehicleName": {
+          "type": "string",
+          "description": "Display name or model of the vehicle (1-60 chars)."
+        },
+        "tankCapacityLiters": {
+          "type": "number",
+          "description": "Total fuel tank capacity in liters (10-200)."
+        },
+        "currentFuelLiters": {
+          "type": "number",
+          "description": "Current estimated fuel remaining in liters (0-tankCapacityLiters)."
+        },
+        "odometerKm": {
+          "type": "number",
+          "description": "Current vehicle odometer reading in kilometers."
+        },
+        "baselineLPer100Km": {
+          "type": "number",
+          "description": "Baseline fuel consumption rate in L/100km (1-40)."
+        },
+        "defaultFuelPricePerLiter": {
+          "type": "number",
+          "description": "Default fuel price per liter for cost estimates."
+        },
+        "currencySymbol": {
+          "type": "string",
+          "description": "Currency symbol (1-5 chars, e.g. $, Rs, €)."
+        },
+        "unitSystem": {
+          "type": "string",
+          "enum": ["METRIC", "IMPERIAL"],
+          "description": "Preferred unit system for dashboard telemetry."
+        },
+        "keepScreenAwake": {
+          "type": "boolean",
+          "description": "Whether cockpit keeps screen awake during active driving."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "vehicleName",
+        "tankCapacityLiters",
+        "currentFuelLiters",
+        "odometerKm",
+        "baselineLPer100Km",
+        "defaultFuelPricePerLiter",
+        "currencySymbol",
+        "unitSystem",
+        "keepScreenAwake",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FuelLog": {
+      "title": "FuelLog",
+      "description": "Individual fuel fill-up entry for real-time economy and spend tracking.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "stationName": {
+          "type": "string",
+          "description": "Name of fuel station (0-80 chars)."
+        },
+        "fuelGrade": {
+          "type": "string",
+          "enum": ["REGULAR", "PREMIUM", "DIESEL", "OTHER"],
+          "description": "Fuel grade selected at pump."
+        },
+        "liters": {
+          "type": "number",
+          "description": "Fuel volume added in liters (0.1-300)."
+        },
+        "pricePerLiter": {
+          "type": "number",
+          "description": "Unit price per liter."
+        },
+        "totalCost": {
+          "type": "number",
+          "description": "Total cost of fill-up."
+        },
+        "odometerKm": {
+          "type": "number",
+          "description": "Vehicle odometer reading in km at fill-up."
+        },
+        "fullTank": {
+          "type": "boolean",
+          "description": "Whether the tank was filled completely for tank-to-tank efficiency."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional user note (<= 200 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "stationName",
+        "fuelGrade",
+        "liters",
+        "pricePerLiter",
+        "totalCost",
+        "odometerKm",
+        "fullTank",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuickDestination": {
+      "title": "QuickDestination",
+      "description": "Saved quick-launch navigation destination pinned on the car dashboard.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "label": {
+          "type": "string",
+          "description": "Short destination label (1-40 chars)."
+        },
+        "addressQuery": {
+          "type": "string",
+          "description": "Address or search query passed to navigation intent (1-160 chars)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["HOME", "WORK", "FUEL", "PARKING", "SERVICE", "CUSTOM"],
+          "description": "Destination category for icon and color coding."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether destination appears on the main cockpit quick-nav dock."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "addressQuery",
+        "category",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TripRecord": {
+      "title": "TripRecord",
+      "description": "Completed GPS drive session with distance, speed, and estimated fuel burn.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Trip label (1-60 chars)."
+        },
+        "distanceKm": {
+          "type": "number",
+          "description": "GPS-measured distance in kilometers."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Active trip duration in seconds."
+        },
+        "avgSpeedKmh": {
+          "type": "number",
+          "description": "Average speed in km/h."
+        },
+        "maxSpeedKmh": {
+          "type": "number",
+          "description": "Maximum recorded speed in km/h."
+        },
+        "estimatedFuelLiters": {
+          "type": "number",
+          "description": "Estimated fuel consumed in liters during trip."
+        },
+        "estimatedCost": {
+          "type": "number",
+          "description": "Estimated fuel cost for the trip."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "distanceKm",
+        "durationSeconds",
+        "avgSpeedKmh",
+        "maxSpeedKmh",
+        "estimatedFuelLiters",
+        "estimatedCost",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/VehicleProfile" },
+      "description": "User-owned primary vehicle configuration and real-time fuel state."
+    },
+    "/users/{userId}/fuel_logs/{logId}": {
+      "schema": { "$ref": "#/entities/FuelLog" },
+      "description": "User-owned fuel fill-up history."
+    },
+    "/users/{userId}/destinations/{destinationId}": {
+      "schema": { "$ref": "#/entities/QuickDestination" },
+      "description": "User-owned pinned quick navigation destinations."
+    },
+    "/users/{userId}/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/TripRecord" },
+      "description": "User-owned GPS trip history."
+    }
+  }
+}

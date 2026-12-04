@@ -1,0 +1,6 @@
+{
+  "name": "DrivePulse",
+  "description": "Custom automotive cockpit dashboard with quick navigation, live telemetry, and real-time fuel tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
