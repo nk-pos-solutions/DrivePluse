@@ -1,6 +1,9 @@
 package com.example.data.navigation
 
+import android.content.Context
+import android.location.Geocoder
 import android.location.Location
+import android.os.Build
 import com.example.data.model.ActiveRouteInfo
 import com.example.data.model.BuildingFootprint
 import com.example.data.model.GeoCoord
@@ -66,6 +69,70 @@ object NavigationApiService {
         val url = "https://nominatim.openstreetmap.org/search?q=$encoded&format=jsonv2&addressdetails=1&limit=10$viewboxParam"
         val body = httpGet(url) ?: return@withContext emptyList()
         parseNominatimArray(body, nearLat, nearLon, fallbackCategory = "Place")
+    }
+
+    @Suppress("DEPRECATION")
+    suspend fun searchPlacesWithGoogleGeocoder(
+        context: Context,
+        query: String,
+        nearLat: Double?,
+        nearLon: Double?
+    ): List<MapSearchPlace> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+
+        val geocoded = runCatching {
+            if (!Geocoder.isPresent()) return@runCatching emptyList()
+            val geocoder = Geocoder(context, Locale.getDefault())
+            val addresses = if (nearLat != null && nearLon != null) {
+                geocoder.getFromLocationName(
+                    trimmed,
+                    6,
+                    (nearLat - 0.8).coerceAtLeast(-90.0),
+                    (nearLon - 0.8).coerceAtLeast(-180.0),
+                    (nearLat + 0.8).coerceAtMost(90.0),
+                    (nearLon + 0.8).coerceAtMost(180.0)
+                )
+            } else {
+                geocoder.getFromLocationName(trimmed, 6)
+            } ?: emptyList()
+
+            addresses.mapIndexedNotNull { idx, addr ->
+                if (!addr.hasLatitude() || !addr.hasLongitude()) return@mapIndexedNotNull null
+                val lat = addr.latitude
+                val lon = addr.longitude
+                val feature = addr.featureName?.takeIf { it.isNotBlank() }
+                val line = (0..addr.maxAddressLineIndex)
+                    .mapNotNull { i -> addr.getAddressLine(i)?.takeIf { it.isNotBlank() } }
+                    .joinToString(", ")
+                val title = feature ?: addr.locality ?: line.substringBefore(",").ifBlank { trimmed }
+                val distKm = if (nearLat != null && nearLon != null) {
+                    computeDistanceKm(nearLat, nearLon, lat, lon)
+                } else null
+
+                MapSearchPlace(
+                    id = "gm_${idx}_${String.format(Locale.US, "%.5f_%.5f", lat, lon)}",
+                    name = title,
+                    address = line.ifBlank { String.format(Locale.US, "%.4f, %.4f", lat, lon) },
+                    lat = lat,
+                    lon = lon,
+                    categoryLabel = "Google Maps",
+                    distanceKm = distKm
+                )
+            }
+        }.getOrDefault(emptyList())
+
+        val nomResults = searchPlaces(trimmed, nearLat, nearLon)
+        val merged = LinkedHashMap<String, MapSearchPlace>()
+        geocoded.forEach { place ->
+            val key = String.format(Locale.US, "%.3f,%.3f", place.lat, place.lon)
+            merged[key] = place
+        }
+        nomResults.forEach { place ->
+            val key = String.format(Locale.US, "%.3f,%.3f", place.lat, place.lon)
+            merged.putIfAbsent(key, place)
+        }
+        merged.values.sortedBy { it.distanceKm ?: Double.MAX_VALUE }.take(12)
     }
 
     suspend fun searchNearbyEssential(

@@ -259,169 +259,7 @@ fun TripStatisticsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-        } else if (viewport.isLandscapeSplit) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = viewport.horizontalPadding,
-                        vertical = if (viewport.isTightHeight) 3.dp else 6.dp
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(viewport.panelSpacing)
-            ) {
-            // Left Pane: Post-Trip / Selected Trip Detailed Review
-            Column(
-                modifier = Modifier
-                    .weight(if (viewport.isCompactWidth) 0.48f else 0.45f)
-                    .fillMaxHeight()
-                    .let { base ->
-                        if (viewport.isTightHeight) base.verticalScroll(rememberScrollState()) else base
-                    },
-                verticalArrangement = Arrangement.spacedBy(viewport.panelSpacing)
-            ) {
-                if (selectedTrip != null) {
-                    TripReviewDetailCard(
-                        trip = selectedTrip,
-                        isLatestTrip = selectedTrip.id == trips.firstOrNull()?.id,
-                        profile = profile,
-                        compact = viewport.isTightHeight || viewport.isCompactWidth,
-                        onDeleteTrip = { onDeleteTrip(selectedTrip.id) },
-                        onBackToCockpit = onBackToCockpit,
-                        onOpenFuelTab = onOpenFuelTab,
-                        modifier = if (viewport.isTightHeight) Modifier.fillMaxWidth() else Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Right Pane: Cumulative Fleet KPIs + Live D3 Efficiency Heatmap + History List
-            if (viewport.isTightHeight) {
-                Column(
-                    modifier = Modifier
-                        .weight(if (viewport.isCompactWidth) 0.52f else 0.55f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    TripSummaryKpiRow(
-                        summary = summary,
-                        profile = profile,
-                        compact = true
-                    )
-                    EngineEfficiencyHeatmapCard(
-                        telemetry = telemetry,
-                        analytics = analytics,
-                        powertrain = profile.resolvedPowertrain,
-                        unitSystem = unitSystem,
-                        darkTheme = effectiveDarkMode,
-                        chartHeight = 155.dp
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp, bottom = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Completed Trips (${trips.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        FilledTonalButton(
-                            onClick = { showQrExportDialog = true },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            shape = RoundedCornerShape(lookSpec.buttonCornerRadius),
-                            modifier = Modifier
-                                .height(36.dp)
-                                .testTag("export_trips_qr_button")
-                        ) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Export QR", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        }
-                    }
-                    trips.forEach { trip ->
-                        TripStatListItem(
-                            trip = trip,
-                            isSelected = trip.id == selectedTrip?.id,
-                            isLatest = trip.id == trips.firstOrNull()?.id,
-                            maxDistanceKm = summary.totalDistanceKm.coerceAtLeast(1.0),
-                            profile = profile,
-                            unitSystem = unitSystem,
-                            onSelect = { onSelectTrip(trip.id) },
-                            onDelete = { onDeleteTrip(trip.id) }
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .weight(if (viewport.isCompactWidth) 0.52f else 0.55f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TripSummaryKpiRow(
-                        summary = summary,
-                        profile = profile,
-                        compact = viewport.isCompactWidth
-                    )
-                    EngineEfficiencyHeatmapCard(
-                        telemetry = telemetry,
-                        analytics = analytics,
-                        powertrain = profile.resolvedPowertrain,
-                        unitSystem = unitSystem,
-                        darkTheme = effectiveDarkMode,
-                        chartHeight = 175.dp
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp, bottom = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Completed Trips (${trips.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        FilledTonalButton(
-                            onClick = { showQrExportDialog = true },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            shape = RoundedCornerShape(lookSpec.buttonCornerRadius),
-                            modifier = Modifier
-                                .height(36.dp)
-                                .testTag("export_trips_qr_button")
-                        ) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Export QR", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        }
-                    }
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(trips, key = { it.id }) { trip ->
-                            TripStatListItem(
-                                trip = trip,
-                                isSelected = trip.id == selectedTrip?.id,
-                                isLatest = trip.id == trips.firstOrNull()?.id,
-                                maxDistanceKm = summary.totalDistanceKm.coerceAtLeast(1.0),
-                                profile = profile,
-                                unitSystem = unitSystem,
-                                onSelect = { onSelectTrip(trip.id) },
-                                onDelete = { onDeleteTrip(trip.id) }
-                            )
-                        }
-                    }
-                }
-            }
-            }
-        } else {
+        } else if (trips.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -431,40 +269,79 @@ fun TripStatisticsScreen(
                         horizontal = viewport.horizontalPadding,
                         vertical = 8.dp
                     ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (selectedTrip != null) {
-                    TripReviewDetailCard(
-                        trip = selectedTrip,
-                        isLatestTrip = selectedTrip.id == trips.firstOrNull()?.id,
-                        profile = profile,
-                        compact = false,
-                        onDeleteTrip = { onDeleteTrip(selectedTrip.id) },
-                        onBackToCockpit = onBackToCockpit,
-                        onOpenFuelTab = onOpenFuelTab
-                    )
+                // Top Row: Divide area into two cards (Efficiency Heatmap & Recent Trip Summary)
+                if (viewport.isLandscapeSplit || !viewport.isCompactWidth) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(viewport.panelSpacing)
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            EngineEfficiencyHeatmapCard(
+                                telemetry = telemetry,
+                                analytics = analytics,
+                                powertrain = profile.resolvedPowertrain,
+                                unitSystem = unitSystem,
+                                darkTheme = effectiveDarkMode,
+                                chartHeight = 175.dp
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (selectedTrip != null) {
+                                TripReviewDetailCard(
+                                    trip = selectedTrip,
+                                    isLatestTrip = selectedTrip.id == trips.firstOrNull()?.id,
+                                    profile = profile,
+                                    compact = true,
+                                    onDeleteTrip = { onDeleteTrip(selectedTrip.id) },
+                                    onBackToCockpit = onBackToCockpit,
+                                    onOpenFuelTab = onOpenFuelTab,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        EngineEfficiencyHeatmapCard(
+                            telemetry = telemetry,
+                            analytics = analytics,
+                            powertrain = profile.resolvedPowertrain,
+                            unitSystem = unitSystem,
+                            darkTheme = effectiveDarkMode,
+                            chartHeight = 175.dp
+                        )
+                        if (selectedTrip != null) {
+                            TripReviewDetailCard(
+                                trip = selectedTrip,
+                                isLatestTrip = selectedTrip.id == trips.firstOrNull()?.id,
+                                profile = profile,
+                                compact = false,
+                                onDeleteTrip = { onDeleteTrip(selectedTrip.id) },
+                                onBackToCockpit = onBackToCockpit,
+                                onOpenFuelTab = onOpenFuelTab,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
-                TripSummaryKpiRow(
-                    summary = summary,
-                    profile = profile,
-                    compact = true
-                )
-                EngineEfficiencyHeatmapCard(
-                    telemetry = telemetry,
-                    analytics = analytics,
-                    powertrain = profile.resolvedPowertrain,
-                    unitSystem = unitSystem,
-                    darkTheme = effectiveDarkMode,
-                    chartHeight = 195.dp
-                )
+
+                // Completed Trips List Header & QR Export
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Completed Trips (${trips.size})",
+                        text = "Completed Trip Records (${trips.size})",
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     FilledTonalButton(
@@ -480,6 +357,8 @@ fun TripStatisticsScreen(
                         Text("Export QR", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
+
+                // Completed Trips Detailed List
                 trips.forEach { trip ->
                     TripStatListItem(
                         trip = trip,
@@ -492,7 +371,7 @@ fun TripStatisticsScreen(
                         onDelete = { onDeleteTrip(trip.id) }
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
     }

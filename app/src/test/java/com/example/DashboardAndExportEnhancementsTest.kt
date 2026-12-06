@@ -183,8 +183,8 @@ class DashboardAndExportEnhancementsTest {
         composeRule.onNodeWithTag("media_cockpit_card").assertIsDisplayed()
         composeRule.onNodeWithTag("weather_cockpit_card").assertIsDisplayed()
         composeRule.onNodeWithTag("fuel_cockpit_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("fuel_gauge_canvas", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("fuel_status_progress_bar", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("fuel_liquid_visual_partition", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("battery_liquid_visual_partition", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("vehicle_centerpiece_stage").assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard_open_settings_button").assertIsDisplayed()
     }
@@ -234,8 +234,8 @@ class DashboardAndExportEnhancementsTest {
         composeRule.onNodeWithTag("media_cockpit_card").assertIsDisplayed()
         composeRule.onNodeWithTag("weather_cockpit_card").assertIsDisplayed()
         composeRule.onNodeWithTag("fuel_cockpit_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("fuel_gauge_canvas", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("fuel_status_progress_bar", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("fuel_liquid_visual_partition", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("battery_liquid_visual_partition", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("vehicle_centerpiece_stage").assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard_open_settings_button").assertIsDisplayed()
     }

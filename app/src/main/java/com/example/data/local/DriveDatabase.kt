@@ -22,7 +22,7 @@ import com.example.data.model.VehicleProfile
         QuickDestination::class,
         TripRecord::class
     ],
-    version = 9,
+    version = 12,
     exportSchema = false
 )
 abstract class DriveDatabase : RoomDatabase() {
@@ -137,6 +137,24 @@ abstract class DriveDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vehicle_profile ADD COLUMN vehicleColorHex INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vehicle_profile ADD COLUMN dashboardCardOrder TEXT NOT NULL DEFAULT 'TELEMETRY,WEATHER,FUEL,HISTORY'")
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vehicle_profile ADD COLUMN cockpitStyle TEXT NOT NULL DEFAULT 'CLASSIC'")
+            }
+        }
+
         fun getInstance(context: Context): DriveDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -152,7 +170,10 @@ abstract class DriveDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .fallbackToDestructiveMigration()
                     .build()

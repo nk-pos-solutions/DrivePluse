@@ -31,15 +31,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -54,12 +53,15 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.data.local.DriveDatabase
 import com.example.data.local.DriveLocalRepository
-import com.example.ui.components.NavigationIntents
+import com.example.data.model.CockpitLook
+import com.example.data.model.TimeOfDayPhase
+import com.example.ui.components.InAppPortalOverlay
+import com.example.ui.components.LuxuryCockpitBackground
+import com.example.ui.components.VoiceCommandOverlay
 import com.example.ui.screens.AppsLauncherScreen
+import com.example.ui.screens.ClimateHubScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FuelTrackerScreen
 import com.example.ui.screens.GarageScreen
@@ -68,10 +70,11 @@ import com.example.ui.screens.InfotainmentTab
 import com.example.ui.screens.InfotainmentTopBar
 import com.example.ui.screens.MediaConsoleScreen
 import com.example.ui.screens.NavigationHubScreen
+import com.example.ui.screens.PhoneDialerScreen
 import com.example.ui.screens.TripStatisticsScreen
 import com.example.ui.screens.VehicleStartupScreen
 import com.example.ui.screens.resolveWallpaperDrawable
-import com.example.ui.theme.DrivePulseTheme
+import com.example.ui.theme.OryntiqOneTheme
 import com.example.ui.theme.LocalAnimatedVisibilityScope
 import com.example.ui.theme.LocalCockpitViewportSpec
 import com.example.ui.theme.LocalSharedTransitionScope
@@ -111,10 +114,11 @@ fun InfotainmentRoot(
     )
 
     val profile by viewModel.vehicleProfile.collectAsStateWithLifecycle()
+    val driverProfile by viewModel.driverProfile.collectAsStateWithLifecycle()
     val displayAutomation by viewModel.displayAutomation.collectAsStateWithLifecycle()
     var showStartupScreen by rememberSaveable { mutableStateOf(startWithIgnitionSequence) }
 
-    DrivePulseTheme(
+    OryntiqOneTheme(
         darkTheme = displayAutomation.effectiveDarkMode,
         look = profile.resolvedLook
     ) {
@@ -126,6 +130,7 @@ fun InfotainmentRoot(
             if (showingStartup) {
                 VehicleStartupScreen(
                     profile = profile,
+                    driverName = driverProfile.driverName,
                     darkTheme = displayAutomation.effectiveDarkMode,
                     onStartupComplete = { showStartupScreen = false }
                 )
@@ -171,9 +176,18 @@ private fun InfotainmentShell(
     val installedCarApps by viewModel.installedCarApps.collectAsStateWithLifecycle()
     val selectedReviewTripId by viewModel.selectedReviewTripId.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val inAppPortalRequest by viewModel.inAppPortalRequest.collectAsStateWithLifecycle()
+    val inAppGuidanceModeLabel by viewModel.inAppGuidanceModeLabel.collectAsStateWithLifecycle()
+    val voiceUiState by viewModel.voiceUiState.collectAsStateWithLifecycle()
+    val hasAudioPermission by viewModel.hasAudioPermission.collectAsStateWithLifecycle()
+    val phoneContacts by viewModel.phoneContacts.collectAsStateWithLifecycle()
+    val recentCalls by viewModel.recentCalls.collectAsStateWithLifecycle()
+    val activeCall by viewModel.activeCall.collectAsStateWithLifecycle()
+    val climateState by viewModel.climateState.collectAsStateWithLifecycle()
 
     var showAddFuelSheet by remember { mutableStateOf(false) }
     var isBottomDockMinimized by rememberSaveable { mutableStateOf(false) }
+    var customizeLayoutTrigger by remember { mutableIntStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -186,6 +200,12 @@ private fun InfotainmentShell(
         }
     }
 
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onAudioPermissionResult(granted)
+    }
+
     val requestLocation = {
         permissionLauncher.launch(
             arrayOf(
@@ -193,6 +213,15 @@ private fun InfotainmentShell(
                 Manifest.permission.ACCESS_FINE_LOCATION
             )
         )
+    }
+
+    val triggerVoiceControl = {
+        if (hasAudioPermission) {
+            viewModel.openVoiceCommandOverlay(autoStartListening = true)
+        } else {
+            viewModel.openVoiceCommandOverlay(autoStartListening = false)
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -226,8 +255,8 @@ private fun InfotainmentShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: InfotainmentTab.HOME.route
 
-    val navigateToTab: (InfotainmentTab) -> Unit = { tab ->
-        navController.navigate(tab.route) {
+    val navigateToRoute: (String) -> Unit = { route ->
+        navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
             }
@@ -236,9 +265,25 @@ private fun InfotainmentShell(
         }
     }
 
+    val navigateToTab: (InfotainmentTab) -> Unit = { tab ->
+        navigateToRoute(tab.route)
+    }
+
     LaunchedEffect(viewModel) {
         viewModel.openTripReviewEvent.collect {
             navigateToTab(InfotainmentTab.TRIPS)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.navigateToRouteEvent.collect { route ->
+            navigateToRoute(route)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.toggleDashboardCustomizeEvent.collect {
+            customizeLayoutTrigger++
         }
     }
 
@@ -254,27 +299,10 @@ private fun InfotainmentShell(
     }
 
     val effectiveDark = displayAutomation.effectiveDarkMode
-    val wallpaperRes = resolveWallpaperDrawable(profile.resolvedWallpaper, effectiveDark)
+    val timePhase = displayAutomation.timeOfDayPhase
+    val activeLook = profile.resolvedLook
+    val wallpaperRes = resolveWallpaperDrawable(profile.resolvedWallpaper, effectiveDark, timePhase, activeLook)
     val bgColor = MaterialTheme.colorScheme.background
-    val scrimBrush = remember(effectiveDark, profile.resolvedLook, bgColor) {
-        val alphas = when {
-            profile.resolvedLook == com.example.data.model.CockpitLook.CLASSIC && !effectiveDark ->
-                Triple(0.68f, 0.50f, 0.80f)
-            profile.resolvedLook == com.example.data.model.CockpitLook.SPORT && effectiveDark ->
-                Triple(0.62f, 0.40f, 0.84f)
-            effectiveDark ->
-                Triple(0.52f, 0.30f, 0.76f)
-            else ->
-                Triple(0.60f, 0.40f, 0.74f)
-        }
-        Brush.verticalGradient(
-            colors = listOf(
-                bgColor.copy(alpha = alphas.first),
-                bgColor.copy(alpha = alphas.second),
-                bgColor.copy(alpha = alphas.third)
-            )
-        )
-    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -285,27 +313,17 @@ private fun InfotainmentShell(
             computeCockpitViewportSpec(maxWidth, maxHeight)
         }
         CompositionLocalProvider(LocalCockpitViewportSpec provides viewportSpec) {
-            AsyncImage(
-                model = remember(wallpaperRes) {
-                    ImageRequest.Builder(context)
-                        .data(wallpaperRes)
-                        .size(1280, 720)
-                        .allowRgb565(true)
-                        .crossfade(250)
-                        .build()
-                },
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+            LuxuryCockpitBackground(
+                look = activeLook,
+                darkTheme = effectiveDark,
+                timePhase = timePhase,
+                wallpaperRes = wallpaperRes,
                 modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(scrimBrush)
             )
             Scaffold(
                 containerColor = Color.Transparent,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
+                modifier = Modifier.fillMaxSize(),
             topBar = {
                 InfotainmentTopBar(
                     currentRoute = currentRoute,
@@ -315,6 +333,7 @@ private fun InfotainmentShell(
                     connectivity = connectivity,
                     onHomeClick = { navigateToTab(InfotainmentTab.HOME) },
                     onSearchClick = { navigateToTab(InfotainmentTab.NAVIGATION) },
+                    onVoiceClick = triggerVoiceControl,
                     onToggleDarkMode = viewModel::toggleDarkMode
                 )
             },
@@ -325,11 +344,7 @@ private fun InfotainmentShell(
                     isMinimized = isBottomDockMinimized,
                     onToggleMinimized = { isBottomDockMinimized = !isBottomDockMinimized },
                     onSelectTab = navigateToTab,
-                    onPhoneClick = {
-                        NavigationIntents.launchDialer(context)?.let { msg ->
-                            scope.launchSnackbar(snackbarHostState, msg)
-                        }
-                    }
+                    onPhoneClick = { navigateToRoute("phone") }
                 )
             }
         ) { innerPadding ->
@@ -373,7 +388,12 @@ private fun InfotainmentShell(
                                         destinations = destinations,
                                         trips = trips,
                                         fuelLogs = fuelLogs,
+                                        mapSearchResults = mapSearchResults,
+                                        selectedMapPlace = selectedPlace,
+                                        isSearchingMap = isSearchingMap,
+                                        externalCustomizeTrigger = customizeLayoutTrigger,
                                         onRequestLocationPermission = requestLocation,
+                                        onLockGpsPin = viewModel::lockGpsPin,
                                         onStartTrip = viewModel::startTrip,
                                         onTogglePauseTrip = viewModel::togglePauseTrip,
                                         onSaveTrip = viewModel::finishAndSaveTrip,
@@ -381,6 +401,10 @@ private fun InfotainmentShell(
                                         onMediaPlayPause = viewModel::mediaPlayPause,
                                         onMediaPrev = viewModel::mediaSkipPrevious,
                                         onMediaNext = viewModel::mediaSkipNext,
+                                        onMediaSeekTo = viewModel::mediaSeekTo,
+                                        onSearchMapPlaces = viewModel::searchMapPlaces,
+                                        onSelectMapPlace = viewModel::selectAndRouteToPlace,
+                                        onClearActiveRoute = viewModel::clearActiveRoute,
                                         onRouteToDestination = viewModel::routeToSavedDestination,
                                         onFindFuelInMap = { viewModel.searchNearbyEssential("fuel", "Fuel Station") },
                                         onFindEvInMap = { viewModel.searchNearbyEssential("charging_station", "EV Charger") },
@@ -391,10 +415,42 @@ private fun InfotainmentShell(
                                         onOpenFuelTab = { navigateToTab(InfotainmentTab.FUEL) },
                                         onOpenTripsTab = { navigateToTab(InfotainmentTab.TRIPS) },
                                         onOpenNavTab = { navigateToTab(InfotainmentTab.NAVIGATION) },
+                                        onStartInAppGuidance = {
+                                            viewModel.startInAppNavigationGuidance("ORYNTIQ Navigation")
+                                        },
                                         onOpenMediaTab = { navigateToTab(InfotainmentTab.MEDIA) },
                                         onOpenSettingsTab = { navigateToTab(InfotainmentTab.SETTINGS) },
+                                        onOpenVoiceControl = triggerVoiceControl,
+                                        onDismissVoiceTelemetryAlert = viewModel::clearVoiceTelemetryBanner,
+                                        onSaveCardOrder = viewModel::updateDashboardCardOrder,
+                                        onResetCardOrder = viewModel::resetDashboardCardOrder,
                                         onRefreshWeather = viewModel::refreshCurrentLocationWeather,
                                         onShowMessage = { msg -> scope.launchSnackbar(snackbarHostState, msg) }
+                                    )
+                                }
+                            }
+                            composable(InfotainmentTab.CLIMATE.route) {
+                                CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                                    ClimateHubScreen(
+                                        climateState = climateState,
+                                        unitSystem = profile.resolvedUnitSystem,
+                                        onDriverTempChange = viewModel::updateTargetTemperature,
+                                        onPassengerTempChange = viewModel::updatePassengerTemperature,
+                                        onToggleAcPower = viewModel::toggleAcPower,
+                                        onToggleAuto = viewModel::toggleAutoClimate,
+                                        onToggleSync = viewModel::toggleSyncClimate,
+                                        onToggleMaxAc = viewModel::toggleMaxAc,
+                                        onToggleRecirculation = viewModel::toggleAirRecirculation,
+                                        onToggleWindshieldDefrost = viewModel::toggleWindshieldDefrost,
+                                        onToggleRearDefrost = viewModel::toggleRearDefrost,
+                                        onToggleHeatedSteeringWheel = viewModel::toggleHeatedSteeringWheel,
+                                        onFanSpeedChange = viewModel::updateFanSpeed,
+                                        onDriverSeatHeatingChange = viewModel::updateDriverSeatHeating,
+                                        onPassengerSeatHeatingChange = viewModel::updatePassengerSeatHeating,
+                                        onDriverSeatCoolingChange = viewModel::updateDriverSeatCooling,
+                                        onPassengerSeatCoolingChange = viewModel::updatePassengerSeatCooling,
+                                        onAirflowDirectionChange = viewModel::setAirflowDirection,
+                                        onApplyPreset = viewModel::applyClimatePreset
                                     )
                                 }
                             }
@@ -412,6 +468,9 @@ private fun InfotainmentShell(
                                         isCalculatingRoute = isCalculatingRoute,
                                         destinations = destinations,
                                         trips = trips,
+                                        inAppGuidanceModeLabel = inAppGuidanceModeLabel,
+                                        onStartInAppGuidance = viewModel::startInAppNavigationGuidance,
+                                        onStopInAppGuidance = viewModel::stopInAppNavigationGuidance,
                                         onSearchPlaces = viewModel::searchMapPlaces,
                                         onSearchNearby = viewModel::searchNearbyEssential,
                                         onSelectPlace = viewModel::selectAndRouteToPlace,
@@ -472,6 +531,7 @@ private fun InfotainmentShell(
                                         selectedRadioTag = selectedRadioTag,
                                         isLoadingRadio = isLoadingRadio,
                                         installedCarApps = installedCarApps,
+                                        onOpenPortalService = viewModel::openInAppPortal,
                                         onPlayPause = viewModel::mediaPlayPause,
                                         onSkipNext = viewModel::mediaSkipNext,
                                         onSkipPrevious = viewModel::mediaSkipPrevious,
@@ -489,12 +549,29 @@ private fun InfotainmentShell(
                                     AppsLauncherScreen(
                                         installedCarApps = installedCarApps,
                                         hasMediaSyncAccess = unifiedMedia.hasNotificationAccess,
+                                        connectivity = connectivity,
                                         onOpenNavigation = { navigateToTab(InfotainmentTab.NAVIGATION) },
                                         onOpenFuel = { navigateToTab(InfotainmentTab.FUEL) },
                                         onOpenTrips = { navigateToTab(InfotainmentTab.TRIPS) },
                                         onOpenMedia = { navigateToTab(InfotainmentTab.MEDIA) },
+                                        onOpenPhone = { navigateToRoute("phone") },
+                                        onOpenPortalService = viewModel::openInAppPortal,
                                         onOpenSettings = { navigateToTab(InfotainmentTab.SETTINGS) },
                                         onShowMessage = { msg -> scope.launchSnackbar(snackbarHostState, msg) }
+                                    )
+                                }
+                            }
+                            composable("phone") {
+                                CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                                    PhoneDialerScreen(
+                                        contacts = phoneContacts,
+                                        recentCalls = recentCalls,
+                                        activeCall = activeCall,
+                                        onPlaceCall = viewModel::placeInAppCall,
+                                        onEndCall = viewModel::endInAppCall,
+                                        onToggleMute = viewModel::toggleCallMute,
+                                        onToggleSpeaker = viewModel::toggleCallSpeaker,
+                                        onAddContact = viewModel::addPhoneContact
                                     )
                                 }
                             }
@@ -524,6 +601,9 @@ private fun InfotainmentShell(
                                             navigateToTab(InfotainmentTab.NAVIGATION)
                                         },
                                         onUpdateSpeedLimitAlert = viewModel::updateSpeedLimitAlert,
+                                        onUpdateVehicleColor = viewModel::updateVehicleColor,
+                                        onSimulateAmbientLux = viewModel::simulateAmbientLux,
+                                        onSelectStyle = viewModel::selectCockpitStyle,
                                         onSaveProfile = viewModel::updateVehicleProfile,
                                         onBackToCockpit = { navigateToTab(InfotainmentTab.HOME) }
                                     )
@@ -534,7 +614,26 @@ private fun InfotainmentShell(
                 }
             }
         }
-    }
+            InAppPortalOverlay(
+                request = inAppPortalRequest,
+                onSwitchService = { svc, query -> viewModel.openInAppPortal(svc, query) },
+                onClose = viewModel::closeInAppPortal
+            )
+            VoiceCommandOverlay(
+                voiceState = voiceUiState,
+                hasAudioPermission = hasAudioPermission,
+                onStartListening = {
+                    if (hasAudioPermission) {
+                        viewModel.startVoiceListening()
+                    } else {
+                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                },
+                onStopListening = viewModel::stopVoiceListening,
+                onSubmitCommandText = viewModel::processVoiceCommand,
+                onDismiss = viewModel::closeVoiceCommandOverlay
+            )
+        }
     }
 }
 

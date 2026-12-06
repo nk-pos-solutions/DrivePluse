@@ -74,6 +74,7 @@ import com.example.data.model.UnitSystem
 import com.example.data.model.VehicleProfile
 import com.example.ui.components.CockpitFormatters
 import com.example.ui.components.FuelEconomyTrendChart
+import com.example.ui.components.FuelLevelHistory50KmChart
 import com.example.ui.components.FuelLevelBarGauge
 import com.example.ui.components.QrReportExportDialog
 import com.example.ui.components.QrReportExporter
@@ -303,6 +304,15 @@ fun FuelTrackerScreen(
                             )
                         }
                     }
+                }
+
+                item {
+                    FuelLevelHistory50KmChart(
+                        analytics = analytics,
+                        unitSystem = unitSystem,
+                        isEv = powertrain == PowertrainType.EV,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
             item {

@@ -121,7 +121,7 @@ class VehicleAndQrReportTest {
         )
 
         val report = QrReportExporter.buildFuelReportText(profile, logs, analytics)
-        assertTrue(report.contains("DRIVEPULSE FUEL & CHARGING REPORT"))
+        assertTrue(report.contains("ORYNTIQ ONE FUEL & CHARGING REPORT"))
         assertTrue(report.contains("Renault Kwid"))
         assertTrue(report.contains("LOGS BY DATE (2 total)"))
         assertTrue(report.contains("Ceypetco Ward Place"))
@@ -162,7 +162,7 @@ class VehicleAndQrReportTest {
         }
 
         val fullReport = QrReportExporter.buildTripsReportText(profile, trips)
-        assertTrue(fullReport.contains("DRIVEPULSE TRIPS REPORT"))
+        assertTrue(fullReport.contains("ORYNTIQ ONE TRIPS REPORT"))
         assertTrue(fullReport.contains("TRIPS BY DATE (40 total)"))
         assertTrue(fullReport.contains("Commute Leg 1"))
 
@@ -233,7 +233,7 @@ class VehicleAndQrReportTest {
             )
         )
         val tripsHtml = QrReportExporter.buildTripsReportHtml(profile, trips)
-        assertTrue(tripsHtml.contains("DrivePulse Trips Telemetry Report"))
+        assertTrue(tripsHtml.contains("ORYNTIQ ONE Trips Telemetry Report"))
         assertTrue(tripsHtml.contains("Galle Road Morning"))
         assertTrue(tripsHtml.contains("href=\"/report.pdf\""))
 
@@ -262,7 +262,7 @@ class VehicleAndQrReportTest {
             assertEquals(200, htmlConn.responseCode)
             assertTrue(htmlConn.contentType.contains("text/html"))
             val body = htmlConn.inputStream.bufferedReader(StandardCharsets.UTF_8).readText()
-            assertTrue(body.contains("DrivePulse Fuel &amp; Charging Report"))
+            assertTrue(body.contains("ORYNTIQ ONE Fuel &amp; Charging Report"))
             htmlConn.disconnect()
 
             val pdfConn = (URL("http://127.0.0.1:$port/report.pdf").openConnection() as HttpURLConnection)
@@ -333,7 +333,7 @@ class VehicleAndQrReportTest {
         assertTrue(combinedText.contains("Ceypetco Kollupitiya"))
 
         val combinedHtml = QrReportExporter.buildCombinedReportHtml(profile, trips, logs, analytics)
-        assertTrue(combinedHtml.contains("DrivePulse Complete Telemetry Report"))
+        assertTrue(combinedHtml.contains("ORYNTIQ ONE Complete Telemetry Report"))
         assertTrue(combinedHtml.contains("Trip Sessions (1 total)"))
         assertTrue(combinedHtml.contains("Fuel &amp; Charging Fill-Ups (1 total)"))
 

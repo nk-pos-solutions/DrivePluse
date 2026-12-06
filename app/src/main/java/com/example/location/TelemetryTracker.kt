@@ -2,11 +2,15 @@ package com.example.location
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -62,6 +66,39 @@ class TelemetryTracker(
     private var locationCallback: LocationCallback? = null
     private var gnssLocationListener: LocationListener? = null
     private var networkFallbackListener: LocationListener? = null
+    private var batteryReceiver: BroadcastReceiver? = null
+
+    fun startVehicleBatteryMonitor() {
+        val bm = appContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val initialPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            ?.takeIf { it in 0..100 }
+        if (initialPct != null) {
+            _telemetry.update { it.copy(vehicleBatteryPercent = initialPct) }
+        }
+        if (batteryReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent == null) return
+                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                if (level >= 0 && scale > 0) {
+                    val pct = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+                    _telemetry.update { it.copy(vehicleBatteryPercent = pct) }
+                }
+            }
+        }
+        batteryReceiver = receiver
+        try {
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (_: Exception) {
+            batteryReceiver = null
+        }
+    }
 
     fun hydrateFromCache(cache: TelemetryCacheEntity, nowMs: Long = System.currentTimeMillis()) {
         if (hasReceivedLiveSensorFix) return
@@ -142,8 +179,8 @@ class TelemetryTracker(
 
         if (locationCallback != null) return
 
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 500L)
-            .setMinUpdateIntervalMillis(250L)
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 100L)
+            .setMinUpdateIntervalMillis(0L)
             .setMinUpdateDistanceMeters(0f)
             .setMaxUpdateDelayMillis(0L)
             .setWaitForAccurateLocation(false)
@@ -261,10 +298,10 @@ class TelemetryTracker(
             gnssLocationListener = gpsListener
             try {
                 if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                    // Direct 250ms / 0m hardware GNSS satellite updates — 100% offline accuracy
+                    // Direct 0ms / 0m hardware GNSS satellite updates — 0% delay
                     lm.requestLocationUpdates(
                         LocationManager.GPS_PROVIDER,
-                        250L,
+                        0L,
                         0f,
                         gpsListener,
                         Looper.getMainLooper()
@@ -518,6 +555,39 @@ class TelemetryTracker(
         return snapshot
     }
 
+    fun applyTpmsAndVoiceUpdate(
+        frontLeftPsi: Float? = null,
+        frontRightPsi: Float? = null,
+        rearLeftPsi: Float? = null,
+        rearRightPsi: Float? = null,
+        tpmsCheckedMillis: Long? = null,
+        commandSummary: String? = null,
+        alertTitle: String? = null,
+        alertDetail: String? = null
+    ) {
+        _telemetry.update { current ->
+            current.copy(
+                tirePressureFrontLeftPsi = frontLeftPsi ?: current.tirePressureFrontLeftPsi,
+                tirePressureFrontRightPsi = frontRightPsi ?: current.tirePressureFrontRightPsi,
+                tirePressureRearRightPsi = rearRightPsi ?: current.tirePressureRearRightPsi,
+                tirePressureRearLeftPsi = rearLeftPsi ?: current.tirePressureRearLeftPsi,
+                tirePressureLastCheckedMillis = tpmsCheckedMillis ?: current.tirePressureLastCheckedMillis,
+                lastVoiceCommandSummary = commandSummary ?: current.lastVoiceCommandSummary,
+                lastTelemetryAlertTitle = alertTitle,
+                lastTelemetryAlertDetail = alertDetail
+            )
+        }
+    }
+
+    fun clearTelemetryAlertBanner() {
+        _telemetry.update {
+            it.copy(
+                lastTelemetryAlertTitle = null,
+                lastTelemetryAlertDetail = null
+            )
+        }
+    }
+
     private fun startTicker() {
         tickerJob?.cancel()
         tickerJob = scope.launch {
@@ -564,6 +634,14 @@ class TelemetryTracker(
             }
         }
         networkFallbackListener = null
+        batteryReceiver?.let { receiver ->
+            try {
+                appContext.unregisterReceiver(receiver)
+            } catch (_: Exception) {
+                // Ignore cleanup failure
+            }
+        }
+        batteryReceiver = null
     }
 
     companion object {
@@ -607,7 +685,7 @@ class TelemetryTracker(
             }
             if (prevLat != null && prevLon != null && prevTimeMs != null) {
                 val dtMs = curTimeMs - prevTimeMs
-                if (dtMs in 150L..10_000L) {
+                if (dtMs in 40L..10_000L) {
                     val distMeters = haversineMeters(prevLat, prevLon, curLat, curLon)
                     val dtSec = dtMs / 1000.0
                     val minMoveThreshold = if (dtSec < 1.5 && accuracyMeters != null && accuracyMeters > 15f) {

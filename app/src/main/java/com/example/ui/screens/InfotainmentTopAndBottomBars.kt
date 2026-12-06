@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,18 +28,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -50,6 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,18 +60,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.data.model.ConnectivityStatus
 import com.example.data.model.DisplayThemeMode
 import com.example.data.model.PowertrainType
+import com.example.ui.components.CockpitThemeGlyph
+import com.example.ui.components.CockpitThemeIcon
+import com.example.ui.components.OryntiqHexOneLogo
+import com.example.ui.components.OryntiqMenuIcon
+import com.example.ui.components.OryntiqNavIconType
+import com.example.ui.components.resolveOryntiqEnergyIconType
+import com.example.ui.theme.ChampagneGoldLight
 import com.example.ui.theme.LocalCockpitLookSpec
 import com.example.ui.theme.LocalCockpitViewportSpec
 import kotlinx.coroutines.delay
@@ -84,21 +95,24 @@ enum class InfotainmentTab(
     val route: String,
     val label: String,
     val icon: ImageVector,
+    val menuIconType: OryntiqNavIconType,
     val testTag: String
 ) {
-    HOME("home", "Home", Icons.Rounded.Home, "dock_home"),
-    NAVIGATION("navigation", "Navigation", Icons.Rounded.Navigation, "dock_navigation"),
-    FUEL("fuel", "Fuel", Icons.Rounded.LocalGasStation, "dock_fuel"),
-    TRIPS("trips", "Trips", Icons.Rounded.Route, "dock_trips"),
-    MEDIA("media", "Music", Icons.Rounded.MusicNote, "dock_media"),
-    APPS("apps", "Apps", Icons.Rounded.Apps, "dock_apps"),
-    SETTINGS("settings", "Settings", Icons.Rounded.Settings, "dock_settings")
+    HOME("home", "Home", Icons.Rounded.Home, OryntiqNavIconType.HOME, "dock_home"),
+    NAVIGATION("navigation", "Map", Icons.Rounded.Navigation, OryntiqNavIconType.NAVIGATION, "dock_navigation"),
+    CLIMATE("climate", "Climate", Icons.Rounded.AcUnit, OryntiqNavIconType.CLIMATE, "dock_climate"),
+    FUEL("fuel", "Fuel", Icons.Rounded.LocalGasStation, OryntiqNavIconType.FUEL, "dock_fuel"),
+    TRIPS("trips", "Trips", Icons.Rounded.Route, OryntiqNavIconType.TRIPS, "dock_trips"),
+    MEDIA("media", "Music", Icons.Rounded.MusicNote, OryntiqNavIconType.MEDIA, "dock_media"),
+    APPS("apps", "Apps", Icons.Rounded.Apps, OryntiqNavIconType.APPS, "dock_apps"),
+    SETTINGS("settings", "Settings", Icons.Rounded.Settings, OryntiqNavIconType.SETTINGS, "dock_settings")
 }
 
 @Composable
 private fun GreetingAndDateBlock(
     timezoneId: String,
     compactMode: Boolean,
+    darkMode: Boolean,
     modifier: Modifier = Modifier
 ) {
     val tz = remember(timezoneId) {
@@ -119,14 +133,41 @@ private fun GreetingAndDateBlock(
     }
 
     Column(modifier = modifier) {
-        Text(
-            text = greetingString,
-            style = if (compactMode) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val lookSpec = LocalCockpitLookSpec.current
+            if (!compactMode) {
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.onBackground)) {
+                            append("ORYNTIQ ")
+                        }
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                            append("ONE")
+                        }
+                    },
+                    fontFamily = lookSpec.displayFontFamily,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.1.sp,
+                    maxLines = 1
+                )
+                Text(
+                    text = "•",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (lookSpec.useSportRedAccents) lookSpec.sportAccentColor else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                )
+            }
+            Text(
+                text = greetingString,
+                style = if (compactMode) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         if (!compactMode) {
             Text(
                 text = dateString,
@@ -177,14 +218,15 @@ private fun DigitalClockText(
                 fontSize = clockSize,
                 lineHeight = clockSize * 1.08f
             ),
-            color = MaterialTheme.colorScheme.onBackground,
+            color = MaterialTheme.colorScheme.tertiary,
             maxLines = 1
         )
         Spacer(Modifier.width(4.dp))
         Text(
             text = amPmString,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(bottom = 2.dp),
             maxLines = 1
         )
@@ -200,12 +242,14 @@ fun InfotainmentTopBar(
     connectivity: ConnectivityStatus,
     onHomeClick: () -> Unit,
     onSearchClick: () -> Unit,
+    onVoiceClick: () -> Unit = {},
     onToggleDarkMode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val lookSpec = LocalCockpitLookSpec.current
     val viewport = LocalCockpitViewportSpec.current
     val isCompact = viewport.isCompactWidth || viewport.isTightHeight
+    val isHome = currentRoute == InfotainmentTab.HOME.route
 
     Row(
         modifier = modifier
@@ -218,70 +262,87 @@ fun InfotainmentTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Left: Home button + Greeting & Date
+        // Left: ORYNTIQ ONE Hex-1 Brand Submark Home Button + Greeting & Date
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
             modifier = Modifier.weight(1f)
         ) {
             Surface(
-                color = if (currentRoute == InfotainmentTab.HOME.route)
-                    MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(11.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = lookSpec.cardBorderAlpha)),
+                color = if (isHome) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isHome) MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = lookSpec.cardBorderAlpha)
+                ),
                 modifier = Modifier
                     .size(viewport.topBarButtonSize)
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onHomeClick)
                     .testTag("topbar_home_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Home,
-                        contentDescription = "Cockpit Home",
-                        tint = if (currentRoute == InfotainmentTab.HOME.route)
-                            MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(if (isCompact) 18.dp else 20.dp)
+                    OryntiqHexOneLogo(
+                        size = if (isCompact) 24.dp else 28.dp,
+                        showCircularSubmark = true,
+                        darkTheme = darkMode
                     )
                 }
             }
             GreetingAndDateBlock(
                 timezoneId = timezoneId,
-                compactMode = isCompact
+                compactMode = isCompact,
+                darkMode = darkMode
             )
         }
 
-        // Center: Large Infotainment Digital Clock (Sri Lanka SLST / Configured Timezone)
+        // Center: Precision Luxury Digital Clock
         DigitalClockText(
             timezoneId = timezoneId,
             clockSize = viewport.topBarClockSize
         )
 
-        // Right: Connectivity Icons + Search + Night/Day Pill Switch
+        // Right: Connectivity Status + Search + Night/Day Luxury Pill Switch
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End,
             modifier = Modifier.weight(1f)
         ) {
             IconButton(
+                onClick = onVoiceClick,
+                modifier = Modifier
+                    .size(viewport.topBarButtonSize)
+                    .testTag("topbar_voice_button")
+            ) {
+                CockpitThemeIcon(
+                    glyph = CockpitThemeGlyph.VOICE,
+                    contentDescription = "Voice Command Control",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(if (isCompact) 18.dp else 20.dp)
+                )
+            }
+            IconButton(
                 onClick = onSearchClick,
                 modifier = Modifier
                     .size(viewport.topBarButtonSize)
                     .testTag("topbar_search_button")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
+                CockpitThemeIcon(
+                    glyph = CockpitThemeGlyph.SEARCH,
                     contentDescription = "Quick Navigation Search",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(if (isCompact) 18.dp else 20.dp)
                 )
             }
 
-            Icon(
-                imageVector = if (connectivity.wifiConnected) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+            CockpitThemeIcon(
+                glyph = if (connectivity.wifiConnected) CockpitThemeGlyph.WIFI else CockpitThemeGlyph.WIFI_OFF,
                 contentDescription = "Wi-Fi Status",
                 tint = if (connectivity.wifiConnected) MaterialTheme.colorScheme.onBackground
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
@@ -289,8 +350,8 @@ fun InfotainmentTopBar(
             )
             if (!viewport.isCompactWidth) {
                 Spacer(Modifier.width(7.dp))
-                Icon(
-                    imageVector = Icons.Rounded.SignalCellularAlt,
+                CockpitThemeIcon(
+                    glyph = CockpitThemeGlyph.CELLULAR,
                     contentDescription = "Cellular Status",
                     tint = if (connectivity.cellularConnected) MaterialTheme.colorScheme.onBackground
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
@@ -315,8 +376,8 @@ fun InfotainmentTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(
-                        imageVector = if (darkMode) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                    CockpitThemeIcon(
+                        glyph = if (darkMode) CockpitThemeGlyph.NIGHT_MODE else CockpitThemeGlyph.DAY_MODE,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp)
@@ -352,8 +413,8 @@ fun InfotainmentBottomDock(
     val lookSpec = LocalCockpitLookSpec.current
     val viewport = LocalCockpitViewportSpec.current
     val activeTab = InfotainmentTab.entries.firstOrNull { it.route == currentRoute } ?: InfotainmentTab.HOME
-    val activeLabel = tabLabelForPowertrain(activeTab, powertrain)
-    val activeIcon = tabIconForPowertrain(activeTab, powertrain)
+    val activeLabel = if (currentRoute == "phone") "Phone" else tabLabelForPowertrain(activeTab, powertrain)
+    val activeMenuType = if (currentRoute == "phone") OryntiqNavIconType.PHONE else menuIconTypeForPowertrain(activeTab, powertrain)
 
     Box(
         modifier = modifier
@@ -395,24 +456,24 @@ fun InfotainmentBottomDock(
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = lookSpec.cardBorderAlpha)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                         modifier = Modifier
-                            .height(34.dp)
+                            .height(36.dp)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(50))
                             .clickable(onClick = onToggleMinimized)
                             .testTag("dock_maximize_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = activeIcon,
+                            OryntiqMenuIcon(
+                                type = activeMenuType,
+                                selected = true,
                                 contentDescription = activeLabel,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp)
+                                size = 15.dp
                             )
                             Text(
                                 text = activeLabel,
@@ -429,7 +490,7 @@ fun InfotainmentBottomDock(
                                 imageVector = Icons.Rounded.KeyboardArrowUp,
                                 contentDescription = "Maximize Menu Bar",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = "Menu",
@@ -441,29 +502,38 @@ fun InfotainmentBottomDock(
                     }
                 }
             } else {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(lookSpec.cardCornerRadius),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = lookSpec.cardBorderAlpha)),
+                    Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                            )
+                        )
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
                             horizontal = viewport.horizontalPadding,
-                            vertical = if (viewport.isTightHeight) 3.dp else 6.dp
+                            vertical = if (viewport.isTightHeight) 2.dp else 4.dp
                         )
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = if (viewport.isTightHeight) 2.dp else 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                            .padding(horizontal = 4.dp, vertical = if (viewport.isTightHeight) 2.dp else 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         InfotainmentTab.entries.forEach { tab ->
                             val selected = currentRoute == tab.route
                             DockItem(
                                 label = tabLabelForPowertrain(tab, powertrain),
-                                icon = tabIconForPowertrain(tab, powertrain),
+                                iconType = menuIconTypeForPowertrain(tab, powertrain),
                                 selected = selected,
                                 itemHeight = viewport.bottomDockItemHeight,
                                 iconSize = viewport.bottomDockIconSize,
@@ -476,8 +546,8 @@ fun InfotainmentBottomDock(
                         }
                         DockItem(
                             label = "Phone",
-                            icon = Icons.Rounded.Phone,
-                            selected = false,
+                            iconType = OryntiqNavIconType.PHONE,
+                            selected = currentRoute == "phone",
                             itemHeight = viewport.bottomDockItemHeight,
                             iconSize = viewport.bottomDockIconSize,
                             compact = viewport.isCompactWidth,
@@ -487,13 +557,13 @@ fun InfotainmentBottomDock(
                                 .testTag("dock_phone")
                         )
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                             modifier = Modifier
-                                .size(width = if (viewport.isCompactWidth) 38.dp else 44.dp, height = viewport.bottomDockItemHeight - 4.dp)
+                                .size(width = if (viewport.isCompactWidth) 34.dp else 40.dp, height = viewport.bottomDockItemHeight - 4.dp)
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .clickable(onClick = onToggleMinimized)
                                 .testTag("dock_minimize_button")
                         ) {
@@ -501,8 +571,8 @@ fun InfotainmentBottomDock(
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = "Minimize Menu Bar",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
@@ -522,19 +592,13 @@ private fun tabLabelForPowertrain(tab: InfotainmentTab, powertrain: PowertrainTy
         }
     } else tab.label
 
-private fun tabIconForPowertrain(tab: InfotainmentTab, powertrain: PowertrainType): ImageVector =
-    if (tab == InfotainmentTab.FUEL) {
-        when (powertrain) {
-            PowertrainType.FUEL -> Icons.Rounded.LocalGasStation
-            PowertrainType.EV -> Icons.Rounded.EvStation
-            PowertrainType.HYBRID -> Icons.Rounded.Bolt
-        }
-    } else tab.icon
+private fun menuIconTypeForPowertrain(tab: InfotainmentTab, powertrain: PowertrainType): OryntiqNavIconType =
+    if (tab == InfotainmentTab.FUEL) resolveOryntiqEnergyIconType(powertrain) else tab.menuIconType
 
 @Composable
 private fun DockItem(
     label: String,
-    icon: ImageVector,
+    iconType: OryntiqNavIconType,
     selected: Boolean,
     itemHeight: androidx.compose.ui.unit.Dp,
     iconSize: androidx.compose.ui.unit.Dp,
@@ -542,44 +606,65 @@ private fun DockItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lookSpec = LocalCockpitLookSpec.current
     val activeColor = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) activeColor.copy(alpha = 0.16f) else Color.Transparent,
+        animationSpec = tween(220),
+        label = "dock_pill_bg_$label"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) activeColor.copy(alpha = lookSpec.cardBorderAlpha) else Color.Transparent,
+        animationSpec = tween(220),
+        label = "dock_pill_border_$label"
+    )
 
-    Column(
+    Surface(
+        color = pillBg,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(lookSpec.cardBorderWidth, borderColor),
         modifier = modifier
             .height(itemHeight)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) activeColor else inactiveColor,
-            modifier = Modifier.size(iconSize)
-        )
-        Spacer(Modifier.height(1.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = if (compact) 9.5.sp else 11.sp
-            ),
-            color = if (selected) activeColor else inactiveColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(1.dp))
-        Box(
-            modifier = Modifier
-                .width(if (compact) 16.dp else 22.dp)
-                .height(2.5.dp)
-                .background(
-                    color = if (selected) activeColor else Color.Transparent,
-                    shape = RoundedCornerShape(50)
-                )
-        )
+        Column(
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            OryntiqMenuIcon(
+                type = iconType,
+                selected = selected,
+                contentDescription = label,
+                size = iconSize,
+                activeColor = activeColor,
+                inactiveColor = inactiveColor
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = if (compact) 8.8.sp else 10.sp
+                ),
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) activeColor else inactiveColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(1.dp))
+            val stripeEndColor = if (lookSpec.useSportRedAccents) lookSpec.sportAccentColor else ChampagneGoldLight
+            Box(
+                modifier = Modifier
+                    .width(if (selected && !lookSpec.minimalGlow) (if (compact) 16.dp else 22.dp) else if (selected) 10.dp else 0.dp)
+                    .height(if (lookSpec.minimalGlow) 1.5.dp else 2.dp)
+                    .background(
+                        brush = Brush.horizontalGradient(listOf(activeColor, stripeEndColor)),
+                        shape = RoundedCornerShape(50)
+                    )
+            )
+        }
     }
 }
 

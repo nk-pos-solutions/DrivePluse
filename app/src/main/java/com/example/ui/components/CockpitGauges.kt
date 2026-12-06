@@ -1,10 +1,12 @@
 package com.example.ui.components
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint as AndroidPaint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -30,8 +32,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,8 +51,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -65,6 +71,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -104,6 +111,7 @@ import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.EmeraldEco
 import com.example.ui.theme.LocalCockpitLookSpec
 import com.example.ui.theme.LocalCockpitViewportSpec
+import com.example.ui.theme.OryntiqDisplayFontFamily
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.PI
 import kotlin.math.cos
@@ -180,18 +188,12 @@ fun CircularTelemetryClusterGauge(
             snapshotFlow { speedKmhProvider() }.collect { liveSpeed ->
                 val disp = if (unitSystem == UnitSystem.IMPERIAL) liveSpeed * 0.621371f else liveSpeed
                 val targetFrac = (disp / maxSpeedDisplay).coerceIn(0f, 1f)
-                speedAnim.animateTo(
-                    targetValue = targetFrac,
-                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-                )
+                speedAnim.snapTo(targetFrac)
             }
         }
     } else {
         LaunchedEffect(initialSpeedFrac) {
-            speedAnim.animateTo(
-                targetValue = initialSpeedFrac,
-                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-            )
+            speedAnim.snapTo(initialSpeedFrac)
         }
     }
 
@@ -199,18 +201,12 @@ fun CircularTelemetryClusterGauge(
         LaunchedEffect(rpmProvider, safeMaxRpm) {
             snapshotFlow { rpmProvider() }.collect { liveRpm ->
                 val targetFrac = (liveRpm.toFloat() / safeMaxRpm.toFloat()).coerceIn(0f, 1f)
-                rpmAnim.animateTo(
-                    targetValue = targetFrac,
-                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                )
+                rpmAnim.snapTo(targetFrac)
             }
         }
     } else {
         LaunchedEffect(initialRpmFrac) {
-            rpmAnim.animateTo(
-                targetValue = initialRpmFrac,
-                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-            )
+            rpmAnim.snapTo(initialRpmFrac)
         }
     }
 
@@ -220,9 +216,9 @@ fun CircularTelemetryClusterGauge(
     val surfaceHighColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val surfaceHighestColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val rpmHighlightColor = when {
-        look == CockpitLook.SPORT -> Color(0xFFFF3B30)
+        look == CockpitLook.SPORT -> Color(0xFFE11D48)
         powertrain == PowertrainType.EV -> Color(0xFF06B6D4)
-        else -> Color(0xFF38BDF8)
+        else -> Color(0xFFE2C78E)
     }
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
         alpha = if (look == CockpitLook.CLASSIC) 0.16f else 0.22f
@@ -238,13 +234,13 @@ fun CircularTelemetryClusterGauge(
         GaugeStyle.HIGH_CONTRAST_RACING -> 135f
         GaugeStyle.DIGITAL_RETRO -> 138f
         GaugeStyle.FLAT_DESIGN -> 140f
-        GaugeStyle.CLASSIC_CLUSTER -> if (look == CockpitLook.SPORT) 135f else 140f
+        GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> if (look == CockpitLook.SPORT) 135f else 140f
     }
     val sweepTotal = when (gaugeStyle) {
         GaugeStyle.HIGH_CONTRAST_RACING -> 270f
         GaugeStyle.DIGITAL_RETRO -> 264f
         GaugeStyle.FLAT_DESIGN -> 260f
-        GaugeStyle.CLASSIC_CLUSTER -> if (look == CockpitLook.SPORT) 270f else 260f
+        GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> if (look == CockpitLook.SPORT) 270f else 260f
     }
 
     val trigTable = remember(startAngle, sweepTotal) {
@@ -286,7 +282,11 @@ fun CircularTelemetryClusterGauge(
     }
     val scaleStyle = MaterialTheme.typography.labelSmall.copy(
         fontSize = 9.5.sp,
-        fontFamily = if (gaugeStyle == GaugeStyle.DIGITAL_RETRO) FontFamily.Monospace else FontFamily.Default,
+        fontFamily = when {
+            gaugeStyle == GaugeStyle.DIGITAL_RETRO -> FontFamily.Monospace
+            look == CockpitLook.CLASSIC -> FontFamily.Serif
+            else -> FontFamily.Default
+        },
         fontWeight = if (gaugeStyle == GaugeStyle.HIGH_CONTRAST_RACING) FontWeight.Bold else FontWeight.Medium,
         color = scaleTextColor.copy(alpha = if (gaugeStyle == GaugeStyle.HIGH_CONTRAST_RACING) 0.92f else 0.78f)
     )
@@ -294,31 +294,29 @@ fun CircularTelemetryClusterGauge(
     val centerTextColor = when (gaugeStyle) {
         GaugeStyle.DIGITAL_RETRO -> Color(0xFF00E676)
         GaugeStyle.HIGH_CONTRAST_RACING -> Color.White
-        GaugeStyle.FLAT_DESIGN, GaugeStyle.CLASSIC_CLUSTER -> onSurfaceColor
+        GaugeStyle.FLAT_DESIGN, GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> secondaryAccent
     }
     val centerUnitColor = when (gaugeStyle) {
         GaugeStyle.DIGITAL_RETRO -> Color(0xFF00E5FF)
         GaugeStyle.HIGH_CONTRAST_RACING -> Color(0xFFFACC15)
-        GaugeStyle.FLAT_DESIGN -> primaryColor
-        GaugeStyle.CLASSIC_CLUSTER -> if (look == CockpitLook.SPORT) primaryColor else scaleTextColor
+        GaugeStyle.FLAT_DESIGN, GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> primaryColor
     }
     val pillContainerColor = when (gaugeStyle) {
-        GaugeStyle.DIGITAL_RETRO -> Color(0xFF061A14)
-        GaugeStyle.HIGH_CONTRAST_RACING -> Color(0xFF11161F)
-        GaugeStyle.FLAT_DESIGN -> surfaceHighestColor.copy(alpha = 0.92f)
-        GaugeStyle.CLASSIC_CLUSTER -> surfaceHighColor.copy(alpha = 0.92f)
+        GaugeStyle.DIGITAL_RETRO -> Color(0xFF061A14).copy(alpha = 0.52f)
+        GaugeStyle.HIGH_CONTRAST_RACING -> Color(0xFF11161F).copy(alpha = 0.52f)
+        GaugeStyle.FLAT_DESIGN -> surfaceHighestColor.copy(alpha = 0.46f)
+        GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> surfaceHighColor.copy(alpha = 0.46f)
     }
     val pillBorderColor = when (gaugeStyle) {
-        GaugeStyle.FLAT_DESIGN -> Color.Transparent
+        GaugeStyle.FLAT_DESIGN -> primaryColor.copy(alpha = 0.40f)
         GaugeStyle.DIGITAL_RETRO -> Color(0xFF00E676).copy(alpha = 0.7f)
         GaugeStyle.HIGH_CONTRAST_RACING -> Color(0xFFFACC15).copy(alpha = 0.85f)
-        GaugeStyle.CLASSIC_CLUSTER -> (if (look == CockpitLook.SPORT) primaryColor else rpmHighlightColor).copy(alpha = 0.45f)
+        GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> (if (look == CockpitLook.SPORT) primaryColor else rpmHighlightColor).copy(alpha = 0.55f)
     }
     val pillTextColor = when (gaugeStyle) {
         GaugeStyle.DIGITAL_RETRO -> Color(0xFF00E676)
         GaugeStyle.HIGH_CONTRAST_RACING -> Color.White
-        GaugeStyle.FLAT_DESIGN -> onSurfaceColor
-        GaugeStyle.CLASSIC_CLUSTER -> if (look == CockpitLook.SPORT) primaryColor else onSurfaceColor
+        GaugeStyle.FLAT_DESIGN, GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> secondaryAccent
     }
     val unitLabelUpper = unitSystem.speedLabel.uppercase()
 
@@ -353,7 +351,7 @@ fun CircularTelemetryClusterGauge(
                         GaugeStyle.FLAT_DESIGN -> diameter * 0.37f
                         GaugeStyle.DIGITAL_RETRO -> diameter * 0.355f
                         GaugeStyle.HIGH_CONTRAST_RACING -> diameter * 0.35f
-                        GaugeStyle.CLASSIC_CLUSTER -> when (look) {
+                        GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> when (look) {
                             CockpitLook.SPORT -> diameter * 0.355f
                             CockpitLook.CLASSIC -> diameter * 0.38f
                             CockpitLook.SKYLINE -> diameter * 0.365f
@@ -444,7 +442,7 @@ fun CircularTelemetryClusterGauge(
                         GaugeStyle.HIGH_CONTRAST_RACING -> diameter * 0.285f
                         GaugeStyle.FLAT_DESIGN -> diameter * 0.265f
                         GaugeStyle.DIGITAL_RETRO -> diameter * 0.235f
-                        GaugeStyle.CLASSIC_CLUSTER -> innerR * 0.72f
+                        GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> innerR * 0.72f
                     }
                     val measuredLabels = if (!compact) {
                         scaleLabels.mapIndexed { idx, txt ->
@@ -478,7 +476,11 @@ fun CircularTelemetryClusterGauge(
 
                     val isItalicNum = gaugeStyle == GaugeStyle.HIGH_CONTRAST_RACING ||
                         (gaugeStyle == GaugeStyle.CLASSIC_CLUSTER && look == CockpitLook.SPORT)
-                    val baseFamily = if (gaugeStyle == GaugeStyle.DIGITAL_RETRO) Typeface.MONOSPACE else Typeface.DEFAULT
+                    val baseFamily = when {
+                        gaugeStyle == GaugeStyle.DIGITAL_RETRO -> Typeface.MONOSPACE
+                        look == CockpitLook.CLASSIC -> Typeface.SERIF
+                        else -> Typeface.DEFAULT
+                    }
                     val tfStyle = if (isItalicNum) Typeface.BOLD_ITALIC else Typeface.BOLD
 
                     val speedPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
@@ -523,7 +525,9 @@ fun CircularTelemetryClusterGauge(
                     val pillHalfH = if (ultraCompact) 8.5.dp.toPx() else 11.dp.toPx()
 
                     val sharedBackgroundLayer: DrawScope.() -> Unit = {
-                        drawRect(brush = radialGlowBrush)
+                        if (look != CockpitLook.CLASSIC) {
+                            drawRect(brush = radialGlowBrush)
+                        }
                         when (gaugeStyle) {
                             GaugeStyle.FLAT_DESIGN -> {
                                 drawArc(
@@ -594,9 +598,9 @@ fun CircularTelemetryClusterGauge(
                                     )
                                 }
                             }
-                            GaugeStyle.CLASSIC_CLUSTER -> {
+                            GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> {
                                 drawCircle(
-                                    color = surfaceHighColor.copy(alpha = if (look == CockpitLook.CLASSIC) 0.85f else 0.65f),
+                                    color = surfaceHighColor.copy(alpha = if (look == CockpitLook.CLASSIC) 0.36f else 0.24f),
                                     radius = outerR,
                                     center = center
                                 )
@@ -695,7 +699,7 @@ fun CircularTelemetryClusterGauge(
                             }
 
                             GaugeStyle.DIGITAL_RETRO -> {
-                                drawCircle(color = Color(0xFF07110E), radius = outerR * 1.03f, center = center)
+                                drawCircle(color = Color(0xFF07110E).copy(alpha = 0.48f), radius = outerR * 1.03f, center = center)
                                 drawCircle(color = Color(0xFF14532D), radius = outerR * 1.03f, center = center, style = Stroke(width = 2.2f))
                                 drawCircle(color = Color(0xFF064E3B).copy(alpha = 0.65f), radius = diameter * 0.268f, center = center, style = Stroke(width = 1.4f))
 
@@ -734,7 +738,7 @@ fun CircularTelemetryClusterGauge(
                             }
 
                             GaugeStyle.HIGH_CONTRAST_RACING -> {
-                                drawCircle(color = Color(0xFF090B0E), radius = outerR * 1.05f, center = center)
+                                drawCircle(color = Color(0xFF090B0E).copy(alpha = 0.48f), radius = outerR * 1.05f, center = center)
                                 drawCircle(color = Color(0xFFE2E8F0).copy(alpha = 0.85f), radius = outerR * 1.05f, center = center, style = Stroke(width = 2.6f))
                                 drawArc(
                                     color = Color(0xFF1E293B),
@@ -804,7 +808,7 @@ fun CircularTelemetryClusterGauge(
                                 drawLine(color = Color.White, start = needleInner, end = needleOuter, strokeWidth = diameter * 0.014f, cap = StrokeCap.Round)
                             }
 
-                            GaugeStyle.CLASSIC_CLUSTER -> {
+                            GaugeStyle.CLASSIC_CLUSTER, GaugeStyle.DIGITAL_MINIMAL -> {
                                 val outerFrac = if (look == CockpitLook.SPORT) curRpmFrac else curSpeedFrac
                                 val innerFrac = if (look == CockpitLook.SPORT) curSpeedFrac else curRpmFrac
                                 val litSegments = (outerFrac * TOTAL_GAUGE_SEGMENTS).roundToInt()
@@ -848,7 +852,7 @@ fun CircularTelemetryClusterGauge(
                                         size = innerRingSize,
                                         style = innerTrackStroke
                                     )
-                                    val innerColor = if (look == CockpitLook.SPORT) secondaryAccent else rpmHighlightColor
+                                    val innerColor = if (look == CockpitLook.SPORT) rpmHighlightColor else rpmHighlightColor
                                     drawArc(
                                         color = innerColor,
                                         startAngle = startAngle,
@@ -926,20 +930,231 @@ fun CircularTelemetryClusterGauge(
     }
 }
 
-private const val KWID_REAR_WHEEL_X = 0.1596f
-private const val KWID_FRONT_WHEEL_X = 0.8077f
-private const val KWID_WHEEL_Y = 0.8119f
-private const val KWID_TAILLIGHT_X = 0.0683f
-private const val KWID_TAILLIGHT_Y = 0.4226f
-private const val KWID_HEADLIGHT_X = 0.9650f
-private const val KWID_HEADLIGHT_Y = 0.5509f
+@Composable
+fun DigitalSpeedometerDisplay(
+    speedKmh: Float = 0f,
+    unitSystem: UnitSystem,
+    powertrain: PowertrainType,
+    rpm: Int = 800,
+    gearLabel: String = "P",
+    speedKmhProvider: (() -> Float)? = null,
+    gearLabelProvider: (() -> String)? = null,
+    rpmProvider: (() -> Int)? = null,
+    compactPreview: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val lookSpec = LocalCockpitLookSpec.current
+    val liveSpeedKmh = speedKmhProvider?.invoke() ?: speedKmh
+    val liveGearLabel = gearLabelProvider?.invoke() ?: gearLabel
+    val liveRpm = rpmProvider?.invoke() ?: rpm
+    val dispSpeed = if (unitSystem == UnitSystem.IMPERIAL) (liveSpeedKmh * 0.621371f).roundToInt() else liveSpeedKmh.roundToInt()
+    val speedUnit = unitSystem.speedLabel.uppercase(java.util.Locale.ENGLISH)
 
-private fun loadRenaultKwidBitmap(context: Context): ImageBitmap? = runCatching {
-    BitmapFactory.decodeResource(context.resources, R.drawable.vehicle_renault_kwid)?.asImageBitmap()
+    val rpmFormatted = if (powertrain == PowertrainType.EV) {
+        "${(liveSpeedKmh * 58f).roundToInt().coerceIn(0, 10000)} RPM"
+    } else if (liveRpm >= 1000) {
+        String.format(java.util.Locale.US, "%.1fk RPM", liveRpm / 1000f)
+    } else {
+        "$liveRpm RPM"
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("digital_speedometer_gauge")
+            .semantics { contentDescription = "Digital Speedometer Gauge" },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = dispSpeed.toString(),
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = if (compactPreview) 44.sp else 78.sp,
+                        lineHeight = if (compactPreview) 48.sp else 84.sp,
+                        fontWeight = if (lookSpec.look == CockpitLook.CLASSIC) FontWeight.SemiBold else FontWeight.Bold,
+                        fontFamily = lookSpec.telemetryFontFamily
+                    ),
+                    color = if (lookSpec.useSportRedAccents) Color.White else MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1
+                )
+                Spacer(Modifier.width(if (compactPreview) 4.dp else 8.dp))
+                Text(
+                    text = speedUnit,
+                    style = if (compactPreview) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = if (compactPreview) 6.dp else 12.dp),
+                    maxLines = 1
+                )
+            }
+
+            Spacer(Modifier.height(if (compactPreview) 4.dp else 6.dp))
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (lookSpec.minimalGlow) 0.30f else 0.44f),
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(
+                    lookSpec.cardBorderWidth,
+                    if (lookSpec.useSportRedAccents && liveSpeedKmh > 60f) {
+                        lookSpec.sportAccentColor.copy(alpha = 0.72f)
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = lookSpec.cardBorderAlpha)
+                    }
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(
+                        horizontal = if (compactPreview) 10.dp else 16.dp,
+                        vertical = if (compactPreview) 4.dp else 6.dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (compactPreview) 5.dp else 8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (compactPreview) 6.dp else 8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    lookSpec.useSportRedAccents && liveSpeedKmh > 1.5f -> lookSpec.sportAccentColor
+                                    liveSpeedKmh > 1.5f -> EmeraldEco
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
+                            )
+                    )
+                    Text(
+                        text = if (compactPreview) "$liveGearLabel · $rpmFormatted" else "GEAR $liveGearLabel  •  $rpmFormatted",
+                        style = if (compactPreview) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val studioVehicleBitmapCache = object : LruCache<String, ImageBitmap>(10) {}
+
+internal fun recolorStudioVehicleBitmap(
+    source: Bitmap,
+    spec: StudioVehicleRenderSpec,
+    paintColorHex: Long
+): Bitmap {
+    if (paintColorHex == 0L) return source
+    val w = source.width
+    val h = source.height
+    if (w <= 0 || h <= 0) return source
+
+    val pixels = IntArray(w * h)
+    source.getPixels(pixels, 0, w, 0, 0, w, h)
+
+    val tr = ((paintColorHex ushr 16) and 0xFF).toFloat()
+    val tg = ((paintColorHex ushr 8) and 0xFF).toFloat()
+    val tb = (paintColorHex and 0xFF).toFloat()
+    val targetLum = (0.299f * tr + 0.587f * tg + 0.114f * tb) / 255f
+
+    val rwX = spec.rearWheelX * w
+    val fwX = spec.frontWheelX * w
+    val wy = spec.wheelY * h
+    val tireRadius = h * spec.rimRadiusFraction * 1.56f
+    val tireRadiusSq = tireRadius * tireRadius
+
+    val hlX = spec.headlightX * w
+    val hlY = spec.headlightY * h
+    val hlRx = w * 0.055f
+    val hlRy = h * 0.085f
+
+    val cabinYMax = h * 0.46f
+    val cabinXMin = w * 0.18f
+    val cabinXMax = w * 0.72f
+
+    var idx = 0
+    for (y in 0 until h) {
+        val inCabinY = y < cabinYMax
+        val dyW = y - wy
+        val dyWSq = dyW * dyW
+        val dyHl = (y - hlY) / hlRy
+        for (x in 0 until w) {
+            val c = pixels[idx]
+            val a = (c ushr 24) and 0xFF
+            if (a >= 18) {
+                val dxR = x - rwX
+                val dxF = x - fwX
+                val insideWheel = (dxR * dxR + dyWSq <= tireRadiusSq) || (dxF * dxF + dyWSq <= tireRadiusSq)
+                val dxHl = (x - hlX) / hlRx
+                val insideHeadlight = (dxHl * dxHl + dyHl * dyHl <= 1.0f)
+
+                if (!insideWheel && !insideHeadlight) {
+                    val r = (c ushr 16) and 0xFF
+                    val g = (c ushr 8) and 0xFF
+                    val b = c and 0xFF
+
+                    val isWarmLight = (r - g > 24 && r - b > 24)
+                    if (!isWarmLight) {
+                        val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+                        val lumWeight = ((lum - 0.31f) / 0.08f).coerceIn(0f, 1f)
+                        if (lumWeight > 0.01f) {
+                            val glassGreen = if (inCabinY && x > cabinXMin && x < cabinXMax && g > r + 6 && g >= b) {
+                                ((g - r - 6f) / 8f).coerceIn(0f, 1f)
+                            } else 0f
+                            val paintWeight = lumWeight * (1f - glassGreen)
+                            if (paintWeight > 0.01f) {
+                                val s = ((lum - 0.30f) / 0.65f).coerceIn(0.06f, 1.15f)
+                                val gain = when {
+                                    targetLum > 0.88f -> 0.72f + 0.30f * s
+                                    targetLum < 0.16f -> 0.44f + 0.92f * s
+                                    else -> 0.28f + 0.86f * s
+                                }
+                                val specGlow = ((lum - 0.84f) / 0.16f).coerceIn(0f, 1f) * if (targetLum < 0.16f) 0.24f else 0.28f
+                                val nr = (tr * gain * (1f - specGlow) + 255f * specGlow).coerceIn(0f, 255f)
+                                val ng = (tg * gain * (1f - specGlow) + 255f * specGlow).coerceIn(0f, 255f)
+                                val nb = (tb * gain * (1f - specGlow) + 255f * specGlow).coerceIn(0f, 255f)
+
+                                val finalR = (r + (nr - r) * paintWeight).roundToInt().coerceIn(0, 255)
+                                val finalG = (g + (ng - g) * paintWeight).roundToInt().coerceIn(0, 255)
+                                val finalB = (b + (nb - b) * paintWeight).roundToInt().coerceIn(0, 255)
+                                pixels[idx] = (a shl 24) or (finalR shl 16) or (finalG shl 8) or finalB
+                            }
+                        }
+                    }
+                }
+            }
+            idx++
+        }
+    }
+
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    out.setPixels(pixels, 0, w, 0, 0, w, h)
+    return out
+}
+
+private fun loadStudioVehicleBitmap(
+    context: Context,
+    spec: StudioVehicleRenderSpec,
+    paintColorHex: Long = 0L
+): ImageBitmap? = runCatching {
+    val cacheKey = "${spec.drawableRes}_${paintColorHex}"
+    studioVehicleBitmapCache.get(cacheKey)?.let { return@runCatching it }
+    val raw = BitmapFactory.decodeResource(context.resources, spec.drawableRes) ?: return@runCatching null
+    val finalBmp = if (paintColorHex != 0L) recolorStudioVehicleBitmap(raw, spec, paintColorHex) else raw
+    val img = finalBmp.asImageBitmap()
+    studioVehicleBitmapCache.put(cacheKey, img)
+    img
 }.getOrNull()
 
-private fun DrawScope.drawRenaultKwidStudioRender(
-    kwidBitmap: ImageBitmap,
+private fun DrawScope.drawStudioPhotoVehicleRender(
+    vehicleBitmap: ImageBitmap,
+    spec: StudioVehicleRenderSpec,
     carLeft: Float,
     carWidth: Float,
     carHeight: Float,
@@ -949,10 +1164,10 @@ private fun DrawScope.drawRenaultKwidStudioRender(
     wheelPhase: Float
 ) {
     val carTop = groundY - carHeight * 0.992f
-    val rearWheelCenter = Offset(carLeft + carWidth * KWID_REAR_WHEEL_X, carTop + carHeight * KWID_WHEEL_Y)
-    val frontWheelCenter = Offset(carLeft + carWidth * KWID_FRONT_WHEEL_X, carTop + carHeight * KWID_WHEEL_Y)
-    val headlightPos = Offset(carLeft + carWidth * KWID_HEADLIGHT_X, carTop + carHeight * KWID_HEADLIGHT_Y)
-    val taillightPos = Offset(carLeft + carWidth * KWID_TAILLIGHT_X, carTop + carHeight * KWID_TAILLIGHT_Y)
+    val rearWheelCenter = Offset(carLeft + carWidth * spec.rearWheelX, carTop + carHeight * spec.wheelY)
+    val frontWheelCenter = Offset(carLeft + carWidth * spec.frontWheelX, carTop + carHeight * spec.wheelY)
+    val headlightPos = Offset(carLeft + carWidth * spec.headlightX, carTop + carHeight * spec.headlightY)
+    val taillightPos = Offset(carLeft + carWidth * spec.taillightX, carTop + carHeight * spec.taillightY)
 
     // Soft tire/chassis contact shadow on studio floor
     val contactShadowWidth = carWidth * 0.92f
@@ -970,7 +1185,7 @@ private fun DrawScope.drawRenaultKwidStudioRender(
         size = Size(contactShadowWidth, carHeight * 0.11f)
     )
 
-    // Night / ignition headlight beam wash extending right from Renault Kwid split DRL & bumper lamp
+    // Night / ignition headlight beam wash extending right from the matched vehicle's headlamp
     if (darkTheme) {
         val beamLen = carWidth * 0.28f
         val beamPath = Path().apply {
@@ -994,9 +1209,9 @@ private fun DrawScope.drawRenaultKwidStudioRender(
         )
     }
 
-    // Extracted transparent Silver Renault Kwid 1.0 render
+    // Extracted transparent studio side-profile render (already bodywork-recolored with 0 square bounding artifacts)
     drawImage(
-        image = kwidBitmap,
+        image = vehicleBitmap,
         dstOffset = IntOffset(carLeft.roundToInt(), carTop.roundToInt()),
         dstSize = IntSize(carWidth.roundToInt().coerceAtLeast(1), carHeight.roundToInt().coerceAtLeast(1)),
         filterQuality = FilterQuality.High
@@ -1004,8 +1219,9 @@ private fun DrawScope.drawRenaultKwidStudioRender(
 
     // Dynamic alloy wheel motion highlights when driving (> 1.5 km/h)
     if (speedKmh > 1.5f) {
-        val rimRadius = carHeight * 0.108f
+        val rimRadius = carHeight * spec.rimRadiusFraction
         val rotDeg = wheelPhase * 360f
+        val spokeCount = spec.wheelSpokeCount.coerceIn(4, 8)
         listOf(rearWheelCenter, frontWheelCenter).forEach { hub ->
             drawCircle(
                 color = Color(0xFFCBD5E1).copy(alpha = 0.16f),
@@ -1013,15 +1229,15 @@ private fun DrawScope.drawRenaultKwidStudioRender(
                 center = hub
             )
             withTransform({ rotate(degrees = rotDeg, pivot = hub) }) {
-                for (spoke in 0 until 4) {
-                    val ang = spoke * (PI / 2.0)
+                for (spoke in 0 until spokeCount) {
+                    val ang = spoke * (2.0 * PI / spokeCount)
                     val sx = hub.x + cos(ang).toFloat() * rimRadius * 0.90f
                     val sy = hub.y + sin(ang).toFloat() * rimRadius * 0.90f
                     drawLine(
                         color = Color.White.copy(alpha = 0.24f),
                         start = hub,
                         end = Offset(sx, sy),
-                        strokeWidth = (rimRadius * 0.24f).coerceAtLeast(1.5f),
+                        strokeWidth = (rimRadius * 0.20f).coerceAtLeast(1.4f),
                         cap = StrokeCap.Round
                     )
                 }
@@ -1041,7 +1257,7 @@ private fun DrawScope.drawRenaultKwidStudioRender(
             radius = tlR,
             center = taillightPos
         )
-        val drlCenter = Offset(carLeft + carWidth * 0.946f, carTop + carHeight * 0.502f)
+        val drlCenter = Offset(carLeft + carWidth * spec.drlX, carTop + carHeight * spec.drlY)
         val drlR = (carHeight * 0.085f).coerceAtLeast(4f)
         drawCircle(
             brush = Brush.radialGradient(
@@ -1066,19 +1282,22 @@ fun VehicleCenterpieceStage(
     speedKmh: Float = 0f,
     gearLabel: String = "P",
     rpm: Int = 800,
+    paintColorHex: Long = 0L,
     compact: Boolean = false,
     statusProvider: (() -> Pair<Float, String>)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.primary
-    val isKwid = remember(vehicleName) { isRenaultKwidModel(vehicleName) }
-    val kwidBitmap = remember(isKwid, context) {
-        if (isKwid) loadRenaultKwidBitmap(context) else null
+    val studioSpec = remember(vehicleName) { resolveStudioVehicleRenderSpec(vehicleName) }
+    val studioBitmap = remember(studioSpec, paintColorHex, context) {
+        studioSpec?.let { loadStudioVehicleBitmap(context, it, paintColorHex) }
     }
+    val currentStudioBitmap by rememberUpdatedState(studioBitmap)
     val signature = remember(vehicleName) { resolveVehicleVisualSignature(vehicleName) }
-    val stageAspectRatio = if (kwidBitmap != null) {
-        kwidBitmap.width.toFloat() / kwidBitmap.height.coerceAtLeast(1)
+    val currentPaintColorHex by rememberUpdatedState(paintColorHex)
+    val stageAspectRatio = if (studioBitmap != null) {
+        studioBitmap.width.toFloat() / studioBitmap.height.coerceAtLeast(1)
     } else {
         signature.aspectRatio
     }
@@ -1140,19 +1359,19 @@ fun VehicleCenterpieceStage(
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .testTag(if (kwidBitmap != null) "renault_kwid_render" else "vector_vehicle_render")
+                .testTag(if (studioSpec != null && studioBitmap != null) studioSpec.testTag else "vector_vehicle_render")
                 .semantics { contentDescription = vehicleName }
                 .drawWithCache {
                     val w = size.width
                     val h = size.height
-                    val groundY = h * 0.875f
-                    val topClearance = if (compact) 22.dp.toPx() else 28.dp.toPx()
+                    val groundY = h * 0.915f
+                    val topClearance = if (compact) 14.dp.toPx() else 18.dp.toPx()
                     val availH = (groundY - topClearance).coerceAtLeast(48f)
-                    val carHeight = minOf(availH * 0.94f, (w * 0.90f) / stageAspectRatio).coerceAtLeast(36f)
-                    val carWidth = (carHeight * stageAspectRatio).coerceAtMost(w * 0.94f)
+                    val carHeight = minOf(availH * 0.98f, (w * 0.98f) / stageAspectRatio).coerceAtLeast(36f)
+                    val carWidth = (carHeight * stageAspectRatio).coerceAtMost(w * 0.98f)
                     val carLeft = (w - carWidth) * 0.5f
 
-                    val cachedGeom = if (kwidBitmap == null) {
+                    val cachedGeom = if (studioBitmap == null) {
                         prepareVehicleSilhouetteGeometry(
                             carWidth = carWidth,
                             carHeight = carHeight,
@@ -1204,9 +1423,11 @@ fun VehicleCenterpieceStage(
                             cap = StrokeCap.Round
                         )
                         val liveSpd = statusProvider?.invoke()?.first ?: speedKmh
-                        if (kwidBitmap != null) {
-                            drawRenaultKwidStudioRender(
-                                kwidBitmap = kwidBitmap,
+                        val activeStudioBitmap = currentStudioBitmap
+                        if (studioSpec != null && activeStudioBitmap != null) {
+                            drawStudioPhotoVehicleRender(
+                                vehicleBitmap = activeStudioBitmap,
+                                spec = studioSpec,
                                 carLeft = carLeft,
                                 carWidth = carWidth,
                                 carHeight = carHeight,
@@ -1226,7 +1447,8 @@ fun VehicleCenterpieceStage(
                                 darkTheme = darkTheme,
                                 speedKmh = liveSpd,
                                 wheelPhase = wheelPhaseState.floatValue,
-                                accent = accent
+                                accent = accent,
+                                paintColorHex = currentPaintColorHex
                             )
                         }
                     }
@@ -1254,17 +1476,25 @@ fun StartupVehicleShowcase(
     headlightsOnProvider: () -> Boolean,
     ignitionGlowProvider: () -> Float,
     crankVibrationProvider: () -> Float = { 0f },
+    paintColorHex: Long = 0L,
+    dockOnLeft: Boolean = true,
+    horizontalOffsetFractionProvider: () -> Float = { 0f },
+    wheelPhaseProvider: () -> Float = { 0f },
+    wheelSpeedKmhProvider: () -> Float = { 0f },
+    ignitionPulseProvider: () -> Float = { 0f },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.primary
-    val isKwid = remember(vehicleName) { isRenaultKwidModel(vehicleName) }
-    val kwidBitmap = remember(isKwid, context) {
-        if (isKwid) loadRenaultKwidBitmap(context) else null
+    val studioSpec = remember(vehicleName) { resolveStudioVehicleRenderSpec(vehicleName) }
+    val studioBitmap = remember(studioSpec, paintColorHex, context) {
+        studioSpec?.let { loadStudioVehicleBitmap(context, it, paintColorHex) }
     }
+    val currentStudioBitmap by rememberUpdatedState(studioBitmap)
     val signature = remember(vehicleName) { resolveVehicleVisualSignature(vehicleName) }
-    val stageAspectRatio = if (kwidBitmap != null) {
-        kwidBitmap.width.toFloat() / kwidBitmap.height.coerceAtLeast(1)
+    val currentPaintColorHex by rememberUpdatedState(paintColorHex)
+    val stageAspectRatio = if (studioBitmap != null) {
+        studioBitmap.width.toFloat() / studioBitmap.height.coerceAtLeast(1)
     } else {
         signature.aspectRatio
     }
@@ -1277,12 +1507,13 @@ fun StartupVehicleShowcase(
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .testTag(if (kwidBitmap != null) "startup_renault_kwid_render" else "startup_vector_render")
+                .testTag(if (studioSpec != null && studioBitmap != null) studioSpec.startupTestTag else "startup_vector_render")
                 .semantics { contentDescription = "Vehicle startup model: $vehicleName" }
                 .graphicsLayer {
                     val vib = crankVibrationProvider()
+                    val hFrac = horizontalOffsetFractionProvider()
                     translationY = vib
-                    translationX = vib * 0.45f
+                    translationX = vib * 0.45f + hFrac * size.width
                 }
                 .drawWithCache {
                     val w = size.width
@@ -1290,12 +1521,16 @@ fun StartupVehicleShowcase(
                     val groundY = h * 0.84f
                     val topClearance = 16.dp.toPx()
                     val availH = (groundY - topClearance).coerceAtLeast(64f)
-                    val carHeight = minOf(availH * 0.92f, (w * 0.88f) / stageAspectRatio).coerceAtLeast(48f)
-                    val carWidth = (carHeight * stageAspectRatio).coerceAtMost(w * 0.92f)
-                    val carLeft = (w - carWidth) * 0.5f
+                    val carHeight = minOf(availH * 0.90f, (w * 0.78f) / stageAspectRatio).coerceAtLeast(48f)
+                    val carWidth = (carHeight * stageAspectRatio).coerceAtMost(w * 0.80f)
+                    val carLeft = if (dockOnLeft) {
+                        (w * 0.06f).coerceAtMost((w - carWidth).coerceAtLeast(0f) * 0.35f)
+                    } else {
+                        (w - carWidth) * 0.5f
+                    }
                     val carTop = groundY - carHeight * 0.992f
 
-                    val cachedGeom = if (kwidBitmap == null) {
+                    val cachedGeom = if (studioBitmap == null) {
                         prepareVehicleSilhouetteGeometry(
                             carWidth = carWidth,
                             carHeight = carHeight,
@@ -1307,11 +1542,11 @@ fun StartupVehicleShowcase(
 
                     val spotlightBrush = Brush.radialGradient(
                         colors = listOf(
-                            accent.copy(alpha = if (darkTheme) 0.30f else 0.22f),
+                            accent.copy(alpha = if (darkTheme) 0.28f else 0.18f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.52f, h * 0.54f),
-                        radius = maxOf(w, h) * 0.58f
+                        center = Offset(carLeft + carWidth * 0.52f, h * 0.54f),
+                        radius = maxOf(w, h) * 0.52f
                     )
                     val floorBrush = Brush.verticalGradient(
                         colors = listOf(
@@ -1324,38 +1559,38 @@ fun StartupVehicleShowcase(
                     val horizonBrush = Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            accent.copy(alpha = 0.90f),
-                            accent.copy(alpha = 0.90f),
+                            accent.copy(alpha = 0.92f),
+                            accent.copy(alpha = 0.92f),
                             Color.Transparent
                         ),
-                        startX = w * 0.04f,
-                        endX = w * 0.96f
+                        startX = w * 0.02f,
+                        endX = w * 0.98f
                     )
-                    val hlCenter = if (kwidBitmap != null) {
-                        Offset(carLeft + carWidth * KWID_HEADLIGHT_X, carTop + carHeight * KWID_HEADLIGHT_Y)
+                    val hlCenter = if (studioSpec != null && studioBitmap != null) {
+                        Offset(carLeft + carWidth * studioSpec.headlightX, carTop + carHeight * studioSpec.headlightY)
                     } else {
                         cachedGeom!!.headlightPos
                     }
-                    val hlRadius = (carWidth * 0.16f).coerceAtLeast(8f)
+                    val hlRadius = (carWidth * 0.17f).coerceAtLeast(8f)
                     val headlightFlareBrush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFFEF9C3).copy(alpha = 0.78f),
-                            Color(0xFFFEF08A).copy(alpha = 0.25f),
+                            Color(0xFFFEF9C3).copy(alpha = 0.84f),
+                            Color(0xFFE2C78E).copy(alpha = 0.30f),
                             Color.Transparent
                         ),
                         center = hlCenter,
                         radius = hlRadius
                     )
-                    val tlCenter = if (kwidBitmap != null) {
-                        Offset(carLeft + carWidth * KWID_TAILLIGHT_X, carTop + carHeight * KWID_TAILLIGHT_Y)
+                    val tlCenter = if (studioSpec != null && studioBitmap != null) {
+                        Offset(carLeft + carWidth * studioSpec.taillightX, carTop + carHeight * studioSpec.taillightY)
                     } else {
                         cachedGeom!!.taillightPos
                     }
-                    val tlRadius = (carWidth * 0.10f).coerceAtLeast(6f)
+                    val tlRadius = (carWidth * 0.105f).coerceAtLeast(6f)
                     val taillightFlareBrush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFEF4444).copy(alpha = 0.65f),
-                            Color(0xFFDC2626).copy(alpha = 0.18f),
+                            Color(0xFFEF4444).copy(alpha = 0.68f),
+                            Color(0xFFDC2626).copy(alpha = 0.20f),
                             Color.Transparent
                         ),
                         center = tlCenter,
@@ -1365,6 +1600,9 @@ fun StartupVehicleShowcase(
                     onDrawBehind {
                         val clampedGlow = ignitionGlowProvider().coerceIn(0f, 1f)
                         val lightsOn = headlightsOnProvider()
+                        val liveWheelSpeed = wheelSpeedKmhProvider()
+                        val liveWheelPhase = wheelPhaseProvider()
+                        val pulseProgress = ignitionPulseProvider().coerceIn(0f, 1f)
 
                         drawRect(
                             brush = spotlightBrush,
@@ -1378,23 +1616,72 @@ fun StartupVehicleShowcase(
                         )
                         drawLine(
                             brush = horizonBrush,
-                            start = Offset(w * 0.04f, groundY),
-                            end = Offset(w * 0.96f, groundY),
+                            start = Offset(w * 0.02f, groundY),
+                            end = Offset(w * 0.98f, groundY),
                             strokeWidth = 2.dp.toPx(),
                             cap = StrokeCap.Round,
                             alpha = (0.28f + 0.72f * clampedGlow).coerceIn(0f, 1f)
                         )
 
-                        if (kwidBitmap != null) {
-                            drawRenaultKwidStudioRender(
-                                kwidBitmap = kwidBitmap,
+                        // Engine ignition shockwave ring & Champagne Gold energy burst around front engine bay
+                        if (pulseProgress > 0.01f && pulseProgress < 0.99f) {
+                            val ringAlpha = ((1f - pulseProgress) * 0.85f).coerceIn(0f, 1f)
+                            val engineCenter = Offset(carLeft + carWidth * 0.66f, carTop + carHeight * 0.56f)
+                            val outerPulseR = carWidth * (0.14f + pulseProgress * 0.68f)
+                            val innerPulseR = carWidth * (0.08f + pulseProgress * 0.42f)
+                            drawCircle(
+                                color = accent.copy(alpha = ringAlpha * 0.52f),
+                                radius = outerPulseR,
+                                center = engineCenter,
+                                style = Stroke(width = (3.4f * (1f - pulseProgress * 0.5f)).dp.toPx())
+                            )
+                            drawCircle(
+                                color = Color(0xFFF3DFB7).copy(alpha = ringAlpha * 0.72f),
+                                radius = innerPulseR,
+                                center = engineCenter,
+                                style = Stroke(width = (2.0f * (1f - pulseProgress * 0.4f)).dp.toPx())
+                            )
+                        }
+
+                        // Champagne gold aero motion trails behind chassis during left-entry or right drive-off
+                        if (liveWheelSpeed > 8f) {
+                            val trailAlpha = ((liveWheelSpeed - 8f) / 70f).coerceIn(0.15f, 0.72f)
+                            val trailYs = floatArrayOf(
+                                carTop + carHeight * 0.34f,
+                                carTop + carHeight * 0.56f,
+                                carTop + carHeight * 0.76f
+                            )
+                            trailYs.forEachIndexed { idx, ty ->
+                                val len = carWidth * (0.28f + idx * 0.09f)
+                                drawLine(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            accent.copy(alpha = trailAlpha)
+                                        ),
+                                        startX = carLeft - len,
+                                        endX = carLeft + carWidth * 0.08f
+                                    ),
+                                    start = Offset(carLeft - len, ty),
+                                    end = Offset(carLeft + carWidth * 0.08f, ty),
+                                    strokeWidth = (1.6f - idx * 0.25f).dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+
+                        val activeStudioBitmap = currentStudioBitmap
+                        if (studioSpec != null && activeStudioBitmap != null) {
+                            drawStudioPhotoVehicleRender(
+                                vehicleBitmap = activeStudioBitmap,
+                                spec = studioSpec,
                                 carLeft = carLeft,
                                 carWidth = carWidth,
                                 carHeight = carHeight,
                                 groundY = groundY,
-                                darkTheme = darkTheme || lightsOn,
-                                speedKmh = 0f,
-                                wheelPhase = 0f
+                                darkTheme = lightsOn,
+                                speedKmh = liveWheelSpeed,
+                                wheelPhase = liveWheelPhase
                             )
                         } else if (cachedGeom != null) {
                             drawStudioVehicleModel(
@@ -1404,10 +1691,11 @@ fun StartupVehicleShowcase(
                                 carLeft = carLeft,
                                 groundY = groundY,
                                 look = look,
-                                darkTheme = darkTheme || lightsOn,
-                                speedKmh = 0f,
-                                wheelPhase = 0f,
-                                accent = accent
+                                darkTheme = lightsOn,
+                                speedKmh = liveWheelSpeed,
+                                wheelPhase = liveWheelPhase,
+                                accent = accent,
+                                paintColorHex = currentPaintColorHex
                             )
                         }
 
@@ -1448,7 +1736,7 @@ private fun VehicleFloatingDetailsPill(
         else -> "READY · $liveGear"
     }
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (darkTheme) 0.62f else 0.78f),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (darkTheme) 0.34f else 0.44f),
         shape = RoundedCornerShape(50),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)),
         modifier = modifier
@@ -1529,26 +1817,24 @@ fun SquareEnergyGaugeCard(
         )
     }
 
-    val targetStatusColor = if (isEv && primaryTargetPct > 0.30f) {
-        Color(0xFF06B6D4)
-    } else {
-        fuelLevelProgressColor(primaryTargetPct)
-    }
+    val fuelStatusColor = fuelLevelProgressColor(fuelAnim.value)
+    val batteryStatusColor = if (evAnim.value > 0.30f) Color(0xFF06B6D4) else fuelLevelProgressColor(evAnim.value)
+    val cardPrimaryColor = if (isEv) Color(0xFF06B6D4) else if (isHybrid) fuelStatusColor else fuelStatusColor
+
     val statusColor = animateColorAsState(
-        targetValue = targetStatusColor,
+        targetValue = cardPrimaryColor,
         animationSpec = tween(durationMillis = 360),
         label = "squareGaugeStatusColor"
     ).value
-    val evColor = Color(0xFF06B6D4)
-    val pctInt = (primaryTargetPct * 100f).roundToInt()
+
+    val fuelPctInt = (fuelAnim.value * 100f).roundToInt()
+    val evPctInt = (evAnim.value * 100f).roundToInt()
+    val primaryPctInt = if (isEv) evPctInt else fuelPctInt
     val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f)
-    val trackBgColor = MaterialTheme.colorScheme.surfaceContainerLowest
-    val trackBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
-    val labelMutedColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     val capacitySummary = when (powertrain) {
         PowertrainType.EV -> "${CockpitFormatters.formatEnergyKwh(analytics.remainingBatteryKwh, 1)} / ${CockpitFormatters.formatEnergyKwh(profile.batteryCapacityKwh, 0)}"
-        PowertrainType.HYBRID -> "${CockpitFormatters.formatVolume(analytics.remainingFuelLiters, unitSystem, 1)} • EV ${(targetEvPct * 100f).roundToInt()}%"
+        PowertrainType.HYBRID -> "Fuel: ${CockpitFormatters.formatVolume(analytics.remainingFuelLiters, unitSystem, 1)} • Bat: ${CockpitFormatters.formatEnergyKwh(analytics.remainingBatteryKwh, 1)}"
         PowertrainType.FUEL -> "${CockpitFormatters.formatVolume(analytics.remainingFuelLiters, unitSystem, 1)} / ${CockpitFormatters.formatVolume(profile.tankCapacityLiters, unitSystem, 0)}"
     }
     val economySummary = when (powertrain) {
@@ -1558,9 +1844,9 @@ fun SquareEnergyGaugeCard(
     val rangeSummary = "${CockpitFormatters.formatDistance(analytics.estimatedRangeKm, unitSystem, 0)} range"
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = Color.Transparent,
         shape = RoundedCornerShape(lookSpec.cardCornerRadius),
-        border = BorderStroke(1.2.dp, statusColor.copy(alpha = 0.48f)),
+        border = BorderStroke(1.2.dp, statusColor.copy(alpha = 0.42f)),
         modifier = modifier
             .clip(RoundedCornerShape(lookSpec.cardCornerRadius))
             .clickable(onClick = onCardClick)
@@ -1581,22 +1867,61 @@ fun SquareEnergyGaugeCard(
             val readabilityScrim = remember(surfaceTint) {
                 Brush.verticalGradient(
                     colors = listOf(
-                        surfaceTint.copy(alpha = 0.72f),
-                        surfaceTint.copy(alpha = 0.24f),
-                        surfaceTint.copy(alpha = 0.68f)
+                        surfaceTint.copy(alpha = 0.16f),
+                        surfaceTint.copy(alpha = 0.02f),
+                        surfaceTint.copy(alpha = 0.18f)
                     )
                 )
             }
 
-            // Full-card live liquid tank physics layer (zero-alloc drawWithCache)
-            LiveLiquidFuelVessel(
-                levelProvider = { if (isEv) evAnim.value else fuelAnim.value },
-                liquidColor = statusColor,
-                tickColor = tickColor,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("fuel_liquid_visual")
-            )
+            // Background Live Liquid Vessels (Full card for Fuel/EV, or partitioned 2 vessels for Hybrid)
+            // Percentage sits directly inside the animated liquid vessel
+            if (isHybrid) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    LiveLiquidFuelVessel(
+                        levelProvider = { fuelAnim.value },
+                        liquidColor = fuelStatusColor,
+                        tickColor = tickColor,
+                        overlayLabel = "FUEL",
+                        overlayPercentText = "$fuelPctInt%",
+                        compactText = isTightCard,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .testTag("fuel_liquid_visual_partition")
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(1.5.dp)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    )
+                    LiveLiquidFuelVessel(
+                        levelProvider = { evAnim.value },
+                        liquidColor = batteryStatusColor,
+                        tickColor = tickColor,
+                        overlayLabel = "BAT",
+                        overlayPercentText = "$evPctInt%",
+                        compactText = isTightCard,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .testTag("battery_liquid_visual_partition")
+                    )
+                }
+            } else {
+                LiveLiquidFuelVessel(
+                    levelProvider = { if (isEv) evAnim.value else fuelAnim.value },
+                    liquidColor = if (isEv) batteryStatusColor else fuelStatusColor,
+                    tickColor = tickColor,
+                    overlayLabel = null,
+                    overlayPercentText = "$primaryPctInt%",
+                    compactText = isTightCard,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("fuel_liquid_visual")
+                )
+            }
 
             Spacer(
                 modifier = Modifier
@@ -1607,10 +1932,10 @@ fun SquareEnergyGaugeCard(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = if (isTightCard) 8.dp else 10.dp, vertical = if (isTightCard) 4.dp else 5.dp),
+                    .padding(horizontal = if (isTightCard) 7.dp else 9.dp, vertical = if (isTightCard) 4.dp else 5.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // 1. Compact Header: Powertrain label + % + Quick "+" fill & QR report buttons
+                // 1. Compact Header: Powertrain label + Quick "+" fill & QR report buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1634,7 +1959,7 @@ fun SquareEnergyGaugeCard(
                         Text(
                             text = when (powertrain) {
                                 PowertrainType.EV -> if (narrowCard) "EV" else "EV CHARGE"
-                                PowertrainType.HYBRID -> if (narrowCard) "HYBRID" else "HYBRID LEVEL"
+                                PowertrainType.HYBRID -> if (narrowCard) "HYBRID" else "FUEL & BAT"
                                 PowertrainType.FUEL -> if (narrowCard) "FUEL" else "FUEL LEVEL"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -1644,37 +1969,20 @@ fun SquareEnergyGaugeCard(
                                 lineHeightStyle = trimLineHeight
                             ),
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Text(
-                        text = "$pctInt%",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = when {
-                                narrowCard -> 14.sp
-                                isTightCard -> 15.sp
-                                else -> 17.sp
-                            },
-                            lineHeight = if (isTightCard) 17.sp else 19.sp,
-                            platformStyle = trimPad,
-                            lineHeightStyle = trimLineHeight
-                        ),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = statusColor,
-                        maxLines = 1
-                    )
-
-                    val actionBtnSize = if (isTightCard) 21.dp else 24.dp
+                    val actionBtnSize = if (isTightCard) 20.dp else 23.dp
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(if (narrowCard) 3.dp else 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (onOpenQrReport != null) {
                             Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
                                 shape = CircleShape,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                                 modifier = Modifier
@@ -1688,14 +1996,14 @@ fun SquareEnergyGaugeCard(
                                         imageVector = Icons.Rounded.QrCode2,
                                         contentDescription = "QR Report",
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(if (narrowCard) 12.dp else 13.dp)
+                                        modifier = Modifier.size(if (narrowCard) 11.dp else 13.dp)
                                     )
                                 }
                             }
                         }
 
                         Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f),
                             shape = CircleShape,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                             modifier = Modifier
@@ -1709,101 +2017,23 @@ fun SquareEnergyGaugeCard(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = if (isEv) "Log EV Charge" else "Log Fuel Fill-Up",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(if (narrowCard) 12.dp else 14.dp)
+                                    modifier = Modifier.size(if (narrowCard) 11.dp else 13.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                // 2. Green-to-Red Level Bar & Scale Anchored Over Live Liquid Horizon
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("fuel_gauge_canvas"),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    LinearProgressIndicator(
-                        progress = { if (isEv) evAnim.value else fuelAnim.value },
-                        color = statusColor,
-                        trackColor = trackBgColor.copy(alpha = 0.72f),
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(if (isHybrid) 4.dp else 5.dp)
-                            .clip(RoundedCornerShape(50))
-                            .border(0.75.dp, trackBorderColor, RoundedCornerShape(50))
-                            .testTag("fuel_status_progress_bar")
-                    )
-
-                    if (isHybrid) {
-                        LinearProgressIndicator(
-                            progress = { evAnim.value },
-                            color = evColor,
-                            trackColor = trackBgColor.copy(alpha = 0.72f),
-                            gapSize = 0.dp,
-                            drawStopIndicator = {},
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .testTag("ev_status_progress_bar")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "E",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 7.5.sp,
-                                lineHeight = 9.sp,
-                                platformStyle = trimPad,
-                                lineHeightStyle = trimLineHeight
-                            ),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                        )
-                        Text(
-                            text = "1/2",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 7.5.sp,
-                                lineHeight = 9.sp,
-                                platformStyle = trimPad,
-                                lineHeightStyle = trimLineHeight
-                            ),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                        )
-                        Text(
-                            text = "F",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 7.5.sp,
-                                lineHeight = 9.sp,
-                                platformStyle = trimPad,
-                                lineHeightStyle = trimLineHeight
-                            ),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                        )
-                    }
-                }
-
                 // 3. Compact Footer: Capacity + Range & Economy
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "$capacitySummary · $rangeSummary",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = if (isTightCard) 8.sp else 8.8.sp,
+                            fontSize = if (isTightCard) 7.8.sp else 8.6.sp,
                             lineHeight = 10.sp,
                             platformStyle = trimPad,
                             lineHeightStyle = trimLineHeight
@@ -1817,7 +2047,7 @@ fun SquareEnergyGaugeCard(
                     Text(
                         text = economySummary,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = if (isTightCard) 7.5.sp else 8.5.sp,
+                            fontSize = if (isTightCard) 7.4.sp else 8.4.sp,
                             lineHeight = 10.sp,
                             platformStyle = trimPad,
                             lineHeightStyle = trimLineHeight
@@ -1853,6 +2083,9 @@ private fun LiveLiquidFuelVessel(
     levelProvider: () -> Float,
     liquidColor: Color,
     tickColor: Color,
+    overlayLabel: String? = null,
+    overlayPercentText: String = "",
+    compactText: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val transition = rememberInfiniteTransition(label = "liveLiquidFuel")
@@ -1867,6 +2100,7 @@ private fun LiveLiquidFuelVessel(
     )
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier.drawWithCache {
             val w = size.width
             val h = size.height
@@ -1888,8 +2122,8 @@ private fun LiveLiquidFuelVessel(
 
             val liquidBodyBrush = Brush.verticalGradient(
                 colors = listOf(
-                    liquidColor.copy(alpha = 0.94f),
-                    lerp(liquidColor, Color.Black, 0.28f).copy(alpha = 0.96f)
+                    liquidColor.copy(alpha = 0.88f),
+                    lerp(liquidColor, Color.Black, 0.28f).copy(alpha = 0.92f)
                 )
             )
             val backWaveColor = lerp(liquidColor, Color.Black, 0.14f).copy(alpha = 0.44f)
@@ -1897,7 +2131,7 @@ private fun LiveLiquidFuelVessel(
             val shimmerBubbleColor = Color.White.copy(alpha = 0.36f)
             val glassSheenBrush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.12f),
                     Color.Transparent
                 ),
                 startY = 0f,
@@ -2011,7 +2245,51 @@ private fun LiveLiquidFuelVessel(
                 }
             }
         }
-    ) {}
+    ) {
+        if (overlayPercentText.isNotEmpty()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                if (!overlayLabel.isNullOrBlank()) {
+                    Text(
+                        text = overlayLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = if (compactText) 7.5.sp else 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.75f),
+                                offset = Offset(0f, 1f),
+                                blurRadius = 3f
+                            )
+                        ),
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = overlayPercentText,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = when {
+                            overlayLabel != null && compactText -> 13.sp
+                            overlayLabel != null -> 15.sp
+                            compactText -> 15.sp
+                            else -> 18.sp
+                        },
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = OryntiqDisplayFontFamily,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.80f),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 4f
+                        )
+                    ),
+                    color = Color.White,
+                    maxLines = 1
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -2292,6 +2570,134 @@ fun DriveSessionTrendLineChart(
                         }
                     }
             )
+        }
+    }
+}
+
+@Composable
+fun FuelLevelHistory50KmChart(
+    analytics: FuelAnalytics,
+    unitSystem: UnitSystem,
+    isEv: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = if (isEv) Color(0xFF06B6D4) else MaterialTheme.colorScheme.primary
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+    val cardBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+
+    val currentTankPct = analytics.tankPercentage.coerceIn(0f, 1f)
+    val lPer100Km = if (analytics.effectiveLPer100Km > 0.0) analytics.effectiveLPer100Km else 7.0
+    val capacity = if (analytics.remainingFuelLiters > 0 && currentTankPct > 0) analytics.remainingFuelLiters / currentTankPct else 50.0
+    val burned50 = (lPer100Km * 50.0) / 100.0
+    val startTankPct = (analytics.remainingFuelLiters + burned50).coerceAtMost(capacity) / capacity
+
+    val checkpoints = listOf(0.0f, 10.0f, 20.0f, 30.0f, 40.0f, 50.0f)
+    val fuelLevels = remember(analytics.tankPercentage, analytics.effectiveLPer100Km) {
+        checkpoints.map { km ->
+            val fractionOf50 = km / 50.0
+            val pct = startTankPct - (startTankPct - currentTankPct) * fractionOf50
+            pct.toFloat().coerceIn(0f, 1f) * 100f
+        }
+    }
+
+    Surface(
+        color = cardBg,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isEv) "Battery Level History (Last 50 km)" else "Fuel Consumption & Level History (Last 50 km)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${String.format("%.1f", currentTankPct * 100f)}% remaining",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = primaryColor
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(130.dp)
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val pointsCount = checkpoints.size
+
+                        onDrawBehind {
+                            for (step in 1..3) {
+                                val y = h * (step / 4f)
+                                drawLine(
+                                    color = gridColor,
+                                    start = Offset(0f, y),
+                                    end = Offset(w, y),
+                                    strokeWidth = 1f
+                                )
+                            }
+
+                            val fuelPath = Path()
+                            fuelLevels.forEachIndexed { idx, pct ->
+                                val x = w * (idx.toFloat() / (pointsCount - 1).coerceAtLeast(1))
+                                val y = h * (1f - (pct / 100f).coerceIn(0.05f, 0.95f))
+                                if (idx == 0) fuelPath.moveTo(x, y) else fuelPath.lineTo(x, y)
+                            }
+
+                            val fillPath = Path().apply {
+                                addPath(fuelPath)
+                                lineTo(w, h)
+                                lineTo(0f, h)
+                                close()
+                            }
+                            drawPath(
+                                path = fillPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(primaryColor.copy(alpha = 0.35f), primaryColor.copy(alpha = 0.02f)),
+                                    startY = 0f,
+                                    endY = h
+                                )
+                            )
+
+                            drawPath(
+                                path = fuelPath,
+                                color = primaryColor,
+                                style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+
+                            fuelLevels.forEachIndexed { idx, pct ->
+                                val x = w * (idx.toFloat() / (pointsCount - 1).coerceAtLeast(1))
+                                val y = h * (1f - (pct / 100f).coerceIn(0.05f, 0.95f))
+                                drawCircle(color = primaryColor, radius = 4f, center = Offset(x, y))
+                                drawCircle(color = Color.White, radius = 2f, center = Offset(x, y))
+                            }
+                        }
+                    }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                checkpoints.forEach { km ->
+                    Text(
+                        text = "${km.toInt()}km",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }

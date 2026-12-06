@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +54,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,11 +73,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.CarAppCategory
+import com.example.data.model.InAppPortalService
 import com.example.data.model.InstalledCarApp
 import com.example.data.model.RadioStation
 import com.example.data.model.UnifiedMediaState
 import com.example.system.MediaAndConnectivityHelper
-import com.example.ui.components.NavigationIntents
 import com.example.ui.theme.EmeraldEco
 import com.example.ui.theme.LocalCockpitLookSpec
 import com.example.ui.theme.LocalCockpitViewportSpec
@@ -98,6 +100,7 @@ fun MediaConsoleScreen(
     selectedRadioTag: String,
     isLoadingRadio: Boolean,
     installedCarApps: List<InstalledCarApp>,
+    onOpenPortalService: (InAppPortalService, String) -> Unit = { _, _ -> },
     onPlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -111,6 +114,7 @@ fun MediaConsoleScreen(
 ) {
     val context = LocalContext.current
     var musicQuery by remember { mutableStateOf("") }
+    var showMediaSyncInfoDialog by remember { mutableStateOf(false) }
     var volumeFraction by remember {
         mutableFloatStateOf(MediaAndConnectivityHelper.getMusicVolumeNormalized(context))
     }
@@ -132,7 +136,7 @@ fun MediaConsoleScreen(
                     ),
                 horizontalArrangement = Arrangement.spacedBy(viewport.panelSpacing)
             ) {
-                // Left Pane: Unified Now Playing Deck + Spotify/YT Music Search & Play
+                // Left Pane: Unified Now Playing Deck + In-App Spotify/YT Music/YouTube Search
                 Column(
                     modifier = Modifier
                         .weight(0.46f)
@@ -159,9 +163,7 @@ fun MediaConsoleScreen(
                         onSkipNext = onSkipNext,
                         onSeekTo = onSeekTo,
                         onSelectSession = onSelectSessionPackage,
-                        onRequestMediaSync = {
-                            NavigationIntents.openNotificationListenerSettings(context)?.let(onShowMessage)
-                        },
+                        onRequestMediaSync = { showMediaSyncInfoDialog = true },
                         modifier = if (viewport.isTightHeight) Modifier.fillMaxWidth() else Modifier.weight(1f)
                     )
 
@@ -169,19 +171,19 @@ fun MediaConsoleScreen(
                         query = musicQuery,
                         onQueryChange = { musicQuery = it.take(100) },
                         onPlaySpotify = {
-                            NavigationIntents.playSearchInSpotify(context, musicQuery)?.let(onShowMessage)
+                            onOpenPortalService(InAppPortalService.SPOTIFY, musicQuery)
                         },
                         onPlayYouTubeMusic = {
-                            NavigationIntents.playSearchInYouTubeMusic(context, musicQuery)?.let(onShowMessage)
+                            onOpenPortalService(InAppPortalService.YOUTUBE_MUSIC, musicQuery)
                         },
                         onSearchYouTube = {
-                            NavigationIntents.searchInYouTube(context, musicQuery)?.let(onShowMessage)
+                            onOpenPortalService(InAppPortalService.YOUTUBE, musicQuery)
                         },
                         onSearchCarRadio = { onSearchRadio(musicQuery) }
                     )
                 }
 
-                // Right Pane: Connected Audio Apps Strip + Live In-Car Radio Browser
+                // Right Pane: In-App Audio Portal Strip + Live In-Car Radio Browser
                 Column(
                     modifier = Modifier
                         .weight(0.54f)
@@ -191,8 +193,13 @@ fun MediaConsoleScreen(
                     ConnectedMediaAppsStrip(
                         apps = audioApps,
                         onAppClick = { app ->
-                            val pkg = app.packageName ?: return@ConnectedMediaAppsStrip
-                            NavigationIntents.launchPackageApp(context, pkg, app.label)?.let(onShowMessage)
+                            val portalService = mapMediaAppToPortalService(app.packageName, app.label)
+                            if (portalService != null) {
+                                onOpenPortalService(portalService, musicQuery)
+                            } else {
+                                onSearchRadio(musicQuery)
+                                onShowMessage("${app.label}: playing inside ORYNTIQ In-Car Radio")
+                            }
                         }
                     )
 
@@ -232,9 +239,7 @@ fun MediaConsoleScreen(
                         onSkipNext = onSkipNext,
                         onSeekTo = onSeekTo,
                         onSelectSession = onSelectSessionPackage,
-                        onRequestMediaSync = {
-                            NavigationIntents.openNotificationListenerSettings(context)?.let(onShowMessage)
-                        }
+                        onRequestMediaSync = { showMediaSyncInfoDialog = true }
                     )
                 }
                 item {
@@ -242,13 +247,13 @@ fun MediaConsoleScreen(
                         query = musicQuery,
                         onQueryChange = { musicQuery = it.take(100) },
                         onPlaySpotify = {
-                            NavigationIntents.playSearchInSpotify(context, musicQuery)?.let(onShowMessage)
+                            onOpenPortalService(InAppPortalService.SPOTIFY, musicQuery)
                         },
                         onPlayYouTubeMusic = {
-                            NavigationIntents.playSearchInYouTubeMusic(context, musicQuery)?.let(onShowMessage)
+                            onOpenPortalService(InAppPortalService.YOUTUBE_MUSIC, musicQuery)
                         },
                         onSearchYouTube = {
-                            NavigationIntents.searchInYouTube(context, musicQuery)?.let(onShowMessage)
+                            onOpenPortalService(InAppPortalService.YOUTUBE, musicQuery)
                         },
                         onSearchCarRadio = { onSearchRadio(musicQuery) }
                     )
@@ -264,7 +269,53 @@ fun MediaConsoleScreen(
             }
         }
     }
+
+    if (showMediaSyncInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showMediaSyncInfoDialog = false },
+            title = { Text("In-App Streaming & Media Deck") },
+            text = {
+                Text(
+                    "Spotify, YouTube Music, YouTube, Apple Music, SoundCloud, and Live FM Radio all stream directly inside ORYNTIQ ONE so your cockpit dashboard stays active without switching apps."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMediaSyncInfoDialog = false
+                    onOpenPortalService(InAppPortalService.SPOTIFY, musicQuery)
+                }) {
+                    Text("Open Spotify In-App")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMediaSyncInfoDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
 }
+
+private fun mapMediaAppToPortalService(packageName: String?, label: String): InAppPortalService? =
+    when (packageName) {
+        "com.spotify.music" -> InAppPortalService.SPOTIFY
+        "com.google.android.apps.youtube.music" -> InAppPortalService.YOUTUBE_MUSIC
+        "com.google.android.youtube" -> InAppPortalService.YOUTUBE
+        "com.apple.android.music" -> InAppPortalService.APPLE_MUSIC
+        "com.soundcloud.android" -> InAppPortalService.SOUNDCLOUD
+        "tunein.player" -> InAppPortalService.TUNEIN
+        "com.amazon.mp3" -> InAppPortalService.AMAZON_MUSIC
+        else -> when {
+            label.contains("Spotify", ignoreCase = true) -> InAppPortalService.SPOTIFY
+            label.contains("YouTube Music", ignoreCase = true) -> InAppPortalService.YOUTUBE_MUSIC
+            label.contains("YouTube", ignoreCase = true) -> InAppPortalService.YOUTUBE
+            label.contains("Apple", ignoreCase = true) -> InAppPortalService.APPLE_MUSIC
+            label.contains("SoundCloud", ignoreCase = true) -> InAppPortalService.SOUNDCLOUD
+            label.contains("TuneIn", ignoreCase = true) -> InAppPortalService.TUNEIN
+            label.contains("Amazon", ignoreCase = true) -> InAppPortalService.AMAZON_MUSIC
+            else -> null
+        }
+    }
 
 @Composable
 private fun NowPlayingDeckCard(
@@ -523,7 +574,7 @@ private fun MediaQuickSearchCard(
                     onClick = onPlaySpotify,
                     shape = RoundedCornerShape(lookSpec.buttonCornerRadius),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier.height(40.dp)
+                    modifier = Modifier.height(40.dp).testTag("media_quick_spotify_button")
                 ) {
                     Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -533,7 +584,7 @@ private fun MediaQuickSearchCard(
                     onClick = onPlayYouTubeMusic,
                     shape = RoundedCornerShape(lookSpec.buttonCornerRadius),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier.height(40.dp)
+                    modifier = Modifier.height(40.dp).testTag("media_quick_yt_music_button")
                 ) {
                     Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -543,7 +594,7 @@ private fun MediaQuickSearchCard(
                     onClick = onSearchYouTube,
                     shape = RoundedCornerShape(lookSpec.buttonCornerRadius),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier.height(40.dp)
+                    modifier = Modifier.height(40.dp).testTag("media_quick_youtube_button")
                 ) {
                     Text("YouTube", maxLines = 1)
                 }
@@ -551,7 +602,7 @@ private fun MediaQuickSearchCard(
                     onClick = onSearchCarRadio,
                     shape = RoundedCornerShape(lookSpec.buttonCornerRadius),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier.height(40.dp)
+                    modifier = Modifier.height(40.dp).testTag("media_quick_radio_button")
                 ) {
                     Text("Car Radio", maxLines = 1)
                 }

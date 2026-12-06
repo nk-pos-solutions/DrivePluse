@@ -35,10 +35,62 @@ enum class EnergyCategory(val label: String) {
     }
 }
 
-enum class CockpitLook(val label: String, val description: String) {
-    SKYLINE("Skyline", "Colombo dusk waterfront in smoked amber glass."),
-    SPORT("Sport", "Carbon glass, crimson horizon & speed focus."),
-    CLASSIC("Classic", "Bright Sri Lanka coast by day, glare-free night.");
+enum class CockpitStyle(
+    val label: String,
+    val subtitle: String,
+    val description: String
+) {
+    DYNAMIC(
+        label = "Dynamic",
+        subtitle = "Telemetry • Map • Tri-Stack",
+        description = "3-partition split: left telemetry, wide borderless navigation center, music, weather & vehicle stacked right."
+    ),
+    PREMIUM(
+        label = "Premium",
+        subtitle = "Weather + Music • Telemetry • Vehicle",
+        description = "3-partition showcase: borderless weather & music left, seamless center telemetry, full vehicle render right."
+    ),
+    CALM(
+        label = "Calm",
+        subtitle = "Music • Seamless Map • Weather",
+        description = "Relaxed 3-partition layout: music control left, wide borderless navigation center, seamless weather right."
+    ),
+    CLASSIC(
+        label = "Classic",
+        subtitle = "Default Signature Layout",
+        description = "Our signature balanced layout with telemetry, music, weather, energy gauge & centerpiece vehicle stage."
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): CockpitStyle =
+            entries.firstOrNull { it.name == raw } ?: CLASSIC
+    }
+}
+
+enum class CockpitLook(
+    val label: String,
+    val tagline: String,
+    val description: String,
+    val personality: String
+) {
+    SKYLINE(
+        label = "ORYNTIQ SKYLINE",
+        tagline = "Atmospheric & premium",
+        description = "A modern city-inspired interface with elegant gold accents, glass-like panels and cinematic automotive backgrounds.",
+        personality = "Premium, modern, cinematic"
+    ),
+    SPORT(
+        label = "ORYNTIQ SPORT",
+        tagline = "Dynamic & performance",
+        description = "A performance-oriented interface with bold panels, strong contrast, graphite surfaces and controlled champagne-gold highlights.",
+        personality = "Sporty, energetic, powerful"
+    ),
+    CLASSIC(
+        label = "ORYNTIQ CLASSIC",
+        tagline = "Minimal & sophisticated",
+        description = "A clean luxury interface with refined typography, spacious layouts, subtle borders and premium gold detailing.",
+        personality = "Elegant, timeless, sophisticated"
+    );
 
     companion object {
         fun fromRaw(raw: String?): CockpitLook =
@@ -61,23 +113,33 @@ enum class CockpitWallpaper(val label: String, val description: String) {
 
 enum class GaugeStyle(
     val label: String,
-    val description: String
+    val description: String,
+    val isCircular: Boolean = true
 ) {
     CLASSIC_CLUSTER(
         label = "OEM Cluster",
-        description = "Multi-ring ticks with glowing pointer tip"
+        description = "Multi-ring ticks with glowing pointer tip",
+        isCircular = true
     ),
     FLAT_DESIGN(
         label = "Flat Design",
-        description = "Clean matte dual arcs with crisp minimal ticks"
+        description = "Clean matte dual arcs with crisp minimal ticks",
+        isCircular = true
     ),
     DIGITAL_RETRO(
         label = "Digital Retro",
-        description = "80s segmented LCD blocks & phosphor monospace dial"
+        description = "80s segmented LCD blocks & phosphor monospace dial",
+        isCircular = true
     ),
     HIGH_CONTRAST_RACING(
         label = "High-Contrast Racing",
-        description = "Motorsport dark dial, shift-light redline & white needle"
+        description = "Motorsport dark dial, shift-light redline & white needle",
+        isCircular = true
+    ),
+    DIGITAL_MINIMAL(
+        label = "Digit Telemetry",
+        description = "Large crisp digital speed readout with live gear & RPM pill",
+        isCircular = false
     );
 
     companion object {
@@ -102,6 +164,13 @@ enum class DisplayThemeMode(
     }
 }
 
+enum class TimeOfDayPhase(val label: String) {
+    MORNING("Morning"),
+    AFTERNOON("Afternoon"),
+    EVENING("Evening"),
+    NIGHT("Night")
+}
+
 data class DisplayAutomationStatus(
     val mode: DisplayThemeMode = DisplayThemeMode.AUTO,
     val effectiveDarkMode: Boolean = true,
@@ -109,7 +178,8 @@ data class DisplayAutomationStatus(
     val ambientLux: Float? = null,
     val hasLightSensor: Boolean = false,
     val carNightModeActive: Boolean = false,
-    val sunsetLabel: String = "18:00"
+    val sunsetLabel: String = "18:00",
+    val timeOfDayPhase: TimeOfDayPhase = TimeOfDayPhase.NIGHT
 )
 
 enum class FuelGrade(val label: String, val isEvCharger: Boolean = false) {
@@ -170,6 +240,7 @@ data class VehicleProfile(
     val timezoneId: String = "Asia/Colombo",
     val unitSystem: String = UnitSystem.METRIC.name,
     val cockpitLook: String = CockpitLook.SKYLINE.name,
+    val cockpitStyle: String = CockpitStyle.CLASSIC.name,
     val wallpaperId: String = CockpitWallpaper.AUTO_SRI_LANKA.name,
     val gaugeStyle: String = GaugeStyle.CLASSIC_CLUSTER.name,
     val displayThemeMode: String = DisplayThemeMode.AUTO.name,
@@ -178,13 +249,21 @@ data class VehicleProfile(
     val headlightMode: String = "AUTO",
     val speedLimitAlertEnabled: Boolean = true,
     val speedLimitThresholdKmh: Int = 80,
+    val vehicleColorHex: Long = 0L,
+    val dashboardCardOrder: String = DEFAULT_DASHBOARD_CARD_ORDER,
     val updatedAtMillis: Long = System.currentTimeMillis()
 ) {
+    val resolvedDashboardCardOrder: List<DashboardCardType>
+        get() = parseDashboardCardOrder(dashboardCardOrder)
+
     val resolvedUnitSystem: UnitSystem
         get() = UnitSystem.fromRaw(unitSystem)
 
     val resolvedLook: CockpitLook
         get() = CockpitLook.fromRaw(cockpitLook)
+
+    val resolvedStyle: CockpitStyle
+        get() = CockpitStyle.fromRaw(cockpitStyle)
 
     val resolvedWallpaper: CockpitWallpaper
         get() = CockpitWallpaper.fromRaw(wallpaperId)
@@ -329,7 +408,16 @@ data class LiveTelemetry(
     val tripDistanceKm: Double = 0.0,
     val tripDurationSeconds: Long = 0L,
     val tripMaxSpeedKmh: Float = 0f,
-    val tripAvgSpeedKmh: Float = 0f
+    val tripAvgSpeedKmh: Float = 0f,
+    val tirePressureFrontLeftPsi: Float = 32.5f,
+    val tirePressureFrontRightPsi: Float = 32.4f,
+    val tirePressureRearLeftPsi: Float = 31.8f,
+    val tirePressureRearRightPsi: Float = 32.0f,
+    val tirePressureLastCheckedMillis: Long = 0L,
+    val vehicleBatteryPercent: Int? = null,
+    val lastVoiceCommandSummary: String? = null,
+    val lastTelemetryAlertTitle: String? = null,
+    val lastTelemetryAlertDetail: String? = null
 )
 
 data class EconomyPoint(
@@ -577,14 +665,14 @@ val SRI_LANKAN_VEHICLE_MARKET_PRESETS = listOf(
     // Suzuki
     VehiclePreset("Suzuki", "WagonR", PowertrainType.HYBRID, VehicleBodyStyle.TALL_WAGON, 0xFFCBD5E1, 32.0, 26.0, 0.8, 0.6, 4.2, 12.0),
     VehiclePreset("Suzuki", "Alto", PowertrainType.FUEL, VehicleBodyStyle.HATCHBACK, 0xFFE2E8F0, 35.0, 28.0, 0.0, 0.0, 4.8, 14.0),
-    VehiclePreset("Suzuki", "Spacia", PowertrainType.HYBRID, VehicleBodyStyle.TALL_WAGON, 0xFFF1F5F9, 27.0, 22.0, 0.8, 0.6, 4.0, 12.0),
+    VehiclePreset("Suzuki", "Spacia", PowertrainType.HYBRID, VehicleBodyStyle.TALL_WAGON, 0xFFBAE6FD, 27.0, 22.0, 0.8, 0.6, 4.0, 12.0),
     VehiclePreset("Suzuki", "Swift", PowertrainType.FUEL, VehicleBodyStyle.HATCHBACK, 0xFFDC2626, 37.0, 30.0, 0.0, 0.0, 5.6, 14.5),
     VehiclePreset("Suzuki", "Hustler", PowertrainType.HYBRID, VehicleBodyStyle.TALL_WAGON, 0xFFF97316, 27.0, 22.0, 0.8, 0.6, 4.2, 12.5),
     VehiclePreset("Suzuki", "Vitara", PowertrainType.FUEL, VehicleBodyStyle.CROSSOVER, 0xFF64748B, 47.0, 38.0, 0.0, 0.0, 6.7, 15.0),
     VehiclePreset("Suzuki", "Every", PowertrainType.FUEL, VehicleBodyStyle.VAN, 0xFFE2E8F0, 37.0, 30.0, 0.0, 0.0, 6.5, 15.0),
     // Honda
     VehiclePreset("Honda", "Vezel", PowertrainType.HYBRID, VehicleBodyStyle.CROSSOVER, 0xFFB91C1C, 40.0, 32.0, 1.2, 0.9, 5.0, 14.0),
-    VehiclePreset("Honda", "Fit", PowertrainType.HYBRID, VehicleBodyStyle.HATCHBACK, 0xFF2563EB, 40.0, 32.0, 1.0, 0.8, 4.3, 13.0),
+    VehiclePreset("Honda", "Fit", PowertrainType.HYBRID, VehicleBodyStyle.HATCHBACK, 0xFFF8FAFC, 40.0, 32.0, 1.0, 0.8, 4.3, 13.0),
     VehiclePreset("Honda", "Civic", PowertrainType.FUEL, VehicleBodyStyle.SEDAN, 0xFF64748B, 47.0, 38.0, 0.0, 0.0, 6.8, 15.0),
     VehiclePreset("Honda", "Grace", PowertrainType.HYBRID, VehicleBodyStyle.SEDAN, 0xFF94A3B8, 40.0, 32.0, 1.0, 0.8, 4.2, 12.5),
     VehiclePreset("Honda", "CR-V", PowertrainType.HYBRID, VehicleBodyStyle.CROSSOVER, 0xFF475569, 57.0, 46.0, 1.4, 1.0, 6.2, 15.0),
@@ -626,9 +714,12 @@ val SRI_LANKAN_VEHICLE_MARKET_PRESETS = listOf(
     VehiclePreset("Mazda", "Demio", PowertrainType.FUEL, VehicleBodyStyle.HATCHBACK, 0xFFDC2626, 44.0, 35.0, 0.0, 0.0, 5.5, 14.5),
     VehiclePreset("Mazda", "CX-5", PowertrainType.FUEL, VehicleBodyStyle.CROSSOVER, 0xFF991B1B, 56.0, 45.0, 0.0, 0.0, 7.9, 15.5),
     // BYD
+    VehiclePreset("BYD", "Atto 1 EV", PowertrainType.EV, VehicleBodyStyle.CROSSOVER, 0xFF0284C7, 0.0, 0.0, 38.0, 30.0, 7.5, 14.0),
+    VehiclePreset("BYD", "Atto 2 EV", PowertrainType.EV, VehicleBodyStyle.CROSSOVER, 0xFF0284C7, 0.0, 0.0, 45.0, 36.0, 7.5, 14.5),
     VehiclePreset("BYD", "Atto 3 EV", PowertrainType.EV, VehicleBodyStyle.CROSSOVER, 0xFF0284C7, 0.0, 0.0, 60.5, 48.0, 7.5, 15.5),
     VehiclePreset("BYD", "Dolphin EV", PowertrainType.EV, VehicleBodyStyle.HATCHBACK, 0xFF94A3B8, 0.0, 0.0, 44.9, 36.0, 7.5, 13.8),
     VehiclePreset("BYD", "Seal EV", PowertrainType.EV, VehicleBodyStyle.SEDAN, 0xFF334155, 0.0, 0.0, 82.5, 68.0, 7.5, 15.0),
+    VehiclePreset("BYD", "Seal", PowertrainType.EV, VehicleBodyStyle.SEDAN, 0xFF334155, 0.0, 0.0, 82.5, 68.0, 7.5, 15.0),
     // MG
     VehiclePreset("MG", "ZS EV", PowertrainType.EV, VehicleBodyStyle.CROSSOVER, 0xFF0EA5E9, 0.0, 0.0, 50.3, 40.0, 7.5, 16.2),
     VehiclePreset("MG", "HS", PowertrainType.FUEL, VehicleBodyStyle.CROSSOVER, 0xFFDC2626, 55.0, 44.0, 0.0, 0.0, 8.1, 15.8)
@@ -667,3 +758,129 @@ fun resolveVehicleBodyStyle(vehicleName: String): VehicleBodyStyle {
         else -> VehicleBodyStyle.CROSSOVER
     }
 }
+
+// --- Customizable Dashboard Layout Order ---
+
+enum class DashboardCardType(val id: String, val label: String) {
+    TELEMETRY("telemetry", "Telemetry"),
+    WEATHER("weather", "Weather"),
+    FUEL("fuel", "Fuel")
+}
+
+const val DEFAULT_DASHBOARD_CARD_ORDER = "TELEMETRY,WEATHER,FUEL"
+
+data class CabinClimateState(
+    val acPower: Boolean = true,
+    val autoMode: Boolean = true,
+    val syncZones: Boolean = true,
+    val maxAcMode: Boolean = false,
+    val targetTemperatureCelsius: Float = 21.5f,
+    val passengerTemperatureCelsius: Float = 21.5f,
+    val driverSeatHeatingLevel: Int = 2, // 0 = Off, 1 = Low, 2 = Medium, 3 = High
+    val passengerSeatHeatingLevel: Int = 1, // 0 = Off, 1 = Low, 2 = Medium, 3 = High
+    val driverSeatCoolingLevel: Int = 0, // 0 = Off, 1 = Low, 2 = Medium, 3 = High
+    val passengerSeatCoolingLevel: Int = 0, // 0 = Off, 1 = Low, 2 = Medium, 3 = High
+    val fanSpeedLevel: Int = 3, // 1..5
+    val airRecirculation: Boolean = true,
+    val windshieldDefrost: Boolean = false,
+    val rearDefrost: Boolean = false,
+    val heatedSteeringWheel: Boolean = false,
+    val airflowDirection: String = "FACE_FEET" // FACE, FACE_FEET, FEET, DEFROST
+)
+
+fun parseDashboardCardOrder(raw: String?): List<DashboardCardType> {
+    val parsed = raw.orEmpty()
+        .split(",")
+        .mapNotNull { token ->
+            val clean = token.trim()
+            DashboardCardType.entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true) || it.id.equals(clean, ignoreCase = true)
+            }
+        }
+        .distinct()
+    val remaining = DashboardCardType.entries.filterNot { it in parsed }
+    return (parsed + remaining).take(DashboardCardType.entries.size)
+}
+
+fun serializeDashboardCardOrder(order: List<DashboardCardType>): String =
+    parseDashboardCardOrder(order.joinToString(",") { it.name }).joinToString(",") { it.name }
+
+// --- In-App Streaming & Web Portal Models (100% Inside ORYNTIQ ONE) ---
+
+enum class InAppPortalService(
+    val id: String,
+    val label: String,
+    val homeUrl: String,
+    val searchUrlTemplate: String
+) {
+    SPOTIFY("spotify", "Spotify", "https://open.spotify.com", "https://open.spotify.com/search/%s"),
+    YOUTUBE_MUSIC("ytmusic", "YouTube Music", "https://music.youtube.com", "https://music.youtube.com/search?q=%s"),
+    YOUTUBE("youtube", "YouTube", "https://m.youtube.com", "https://m.youtube.com/results?search_query=%s"),
+    APPLE_MUSIC("applemusic", "Apple Music", "https://music.apple.com", "https://music.apple.com/search?term=%s"),
+    SOUNDCLOUD("soundcloud", "SoundCloud", "https://soundcloud.com", "https://soundcloud.com/search?q=%s"),
+    TUNEIN("tunein", "TuneIn Radio", "https://tunein.com", "https://tunein.com/search/?query=%s"),
+    AMAZON_MUSIC("amazonmusic", "Amazon Music", "https://music.amazon.com", "https://music.amazon.com/search/%s"),
+    BROWSER("browser", "In-Dash Browser", "https://www.google.com", "https://www.google.com/search?q=%s");
+
+    fun buildUrl(query: String): String {
+        val trimmed = query.trim()
+        return if (trimmed.isEmpty()) homeUrl
+        else searchUrlTemplate.format(android.net.Uri.encode(trimmed))
+    }
+}
+
+data class InAppPortalRequest(
+    val service: InAppPortalService,
+    val url: String = service.homeUrl,
+    val query: String = "",
+    val requestId: Long = System.currentTimeMillis()
+)
+
+// --- Voice Command System State ---
+
+enum class VoiceListeningState {
+    IDLE,
+    LISTENING,
+    PROCESSING,
+    RESPONDING,
+    ERROR
+}
+
+data class VoiceCommandUiState(
+    val isOpen: Boolean = false,
+    val state: VoiceListeningState = VoiceListeningState.IDLE,
+    val partialTranscript: String = "",
+    val finalTranscript: String = "",
+    val responseText: String = "",
+    val rmsDb: Float = 0f,
+    val errorMessage: String? = null
+)
+
+// --- In-App Phone Dialer Models (No external app handoff) ---
+
+data class InAppPhoneContact(
+    val id: String,
+    val name: String,
+    val number: String,
+    val role: String = "Speed Dial"
+)
+
+data class InAppCallRecord(
+    val id: Long,
+    val displayName: String,
+    val number: String,
+    val timestampMillis: Long,
+    val durationSeconds: Int,
+    val outgoing: Boolean = true
+)
+
+data class ActiveInAppCallState(
+    val isInCall: Boolean = false,
+    val displayName: String = "",
+    val number: String = "",
+    val statusLabel: String = "Calling via Car Audio…",
+    val durationSeconds: Int = 0,
+    val isMuted: Boolean = false,
+    val isSpeakerOn: Boolean = true
+)
+

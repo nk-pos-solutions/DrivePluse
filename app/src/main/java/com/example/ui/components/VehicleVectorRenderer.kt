@@ -49,8 +49,110 @@ data class VehicleVisualSignature(
     val aspectRatio: Float
 )
 
+data class StudioVehicleRenderSpec(
+    val modelKey: String,
+    @androidx.annotation.DrawableRes val drawableRes: Int,
+    val testTag: String,
+    val startupTestTag: String,
+    val rearWheelX: Float,
+    val frontWheelX: Float,
+    val wheelY: Float,
+    val rimRadiusFraction: Float,
+    val wheelSpokeCount: Int,
+    val taillightX: Float,
+    val taillightY: Float,
+    val headlightX: Float,
+    val headlightY: Float,
+    val drlX: Float,
+    val drlY: Float
+)
+
+private val RENAULT_KWID_SPEC = StudioVehicleRenderSpec(
+    modelKey = "renault_kwid",
+    drawableRes = com.example.R.drawable.vehicle_renault_kwid,
+    testTag = "renault_kwid_render",
+    startupTestTag = "startup_renault_kwid_render",
+    rearWheelX = 0.1596f,
+    frontWheelX = 0.8077f,
+    wheelY = 0.8119f,
+    rimRadiusFraction = 0.108f,
+    wheelSpokeCount = 4,
+    taillightX = 0.0683f,
+    taillightY = 0.4226f,
+    headlightX = 0.9650f,
+    headlightY = 0.5509f,
+    drlX = 0.9460f,
+    drlY = 0.5020f
+)
+
+private val HONDA_FIT_SPEC = StudioVehicleRenderSpec(
+    modelKey = "honda_fit",
+    drawableRes = com.example.R.drawable.vehicle_honda_fit,
+    testTag = "honda_fit_render",
+    startupTestTag = "startup_honda_fit_render",
+    rearWheelX = 0.1412f,
+    frontWheelX = 0.8277f,
+    wheelY = 0.7701f,
+    rimRadiusFraction = 0.132f,
+    wheelSpokeCount = 5,
+    taillightX = 0.0424f,
+    taillightY = 0.3435f,
+    headlightX = 0.9520f,
+    headlightY = 0.4950f,
+    drlX = 0.9420f,
+    drlY = 0.4850f
+)
+
+private val SUZUKI_WAGONR_SPEC = StudioVehicleRenderSpec(
+    modelKey = "suzuki_wagonr",
+    drawableRes = com.example.R.drawable.vehicle_suzuki_wagonr,
+    testTag = "suzuki_wagonr_render",
+    startupTestTag = "startup_suzuki_wagonr_render",
+    rearWheelX = 0.1368f,
+    frontWheelX = 0.8542f,
+    wheelY = 0.7871f,
+    rimRadiusFraction = 0.120f,
+    wheelSpokeCount = 8,
+    taillightX = 0.0233f,
+    taillightY = 0.4487f,
+    headlightX = 0.9550f,
+    headlightY = 0.5050f,
+    drlX = 0.9450f,
+    drlY = 0.4850f
+)
+
+private val SUZUKI_SPACIA_SPEC = StudioVehicleRenderSpec(
+    modelKey = "suzuki_spacia",
+    drawableRes = com.example.R.drawable.vehicle_suzuki_spacia,
+    testTag = "suzuki_spacia_render",
+    startupTestTag = "startup_suzuki_spacia_render",
+    rearWheelX = 0.1245f,
+    frontWheelX = 0.8462f,
+    wheelY = 0.8038f,
+    rimRadiusFraction = 0.112f,
+    wheelSpokeCount = 7,
+    taillightX = 0.0371f,
+    taillightY = 0.2800f,
+    headlightX = 0.9580f,
+    headlightY = 0.4680f,
+    drlX = 0.9480f,
+    drlY = 0.4550f
+)
+
+fun resolveStudioVehicleRenderSpec(vehicleName: String): StudioVehicleRenderSpec? {
+    val lower = vehicleName.trim().lowercase()
+    return when {
+        "kwid" in lower -> RENAULT_KWID_SPEC
+        "fit" in lower -> HONDA_FIT_SPEC
+        "wagonr" in lower || "wagon r" in lower || "wagon-r" in lower -> SUZUKI_WAGONR_SPEC
+        "spacia" in lower -> SUZUKI_SPACIA_SPEC
+        else -> null
+    }
+}
+
 fun isRenaultKwidModel(vehicleName: String): Boolean =
-    "kwid" in vehicleName.trim().lowercase()
+    resolveStudioVehicleRenderSpec(vehicleName)?.modelKey == "renault_kwid"
+
 
 fun resolveVehicleVisualSignature(vehicleName: String): VehicleVisualSignature {
     val lower = vehicleName.trim().lowercase()
@@ -187,15 +289,17 @@ internal fun DrawScope.drawStudioVehicleModel(
     darkTheme: Boolean,
     speedKmh: Float,
     wheelPhase: Float,
-    accent: Color
+    accent: Color,
+    paintColorHex: Long = 0L
 ) {
     val signature = geom.signature
     val carTop = groundY - carHeight
     fun ry(v: Float): Float = carTop + v * carHeight
     fun rx(u: Float): Float = carLeft + u * carWidth
 
-    // Cel-shaded cartoon metallic paint palette tailored to real-world model + cockpit look
+    // Cel-shaded cartoon metallic paint palette tailored to real-world model + market color
     val baseColor = when {
+        paintColorHex != 0L -> Color(paintColorHex)
         signature.paintHex != null -> Color(signature.paintHex)
         look == CockpitLook.SPORT -> Color(0xFFDC2626)
         else -> Color(0xFFCBD5E1)

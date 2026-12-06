@@ -139,38 +139,38 @@ fun LiveWeatherBackdrop(
 
             val skyColors = when (kind) {
                 LiveWeatherVisualKind.CLEAR_DAY -> if (isNight) {
-                    listOf(Color(0xFF0F2647), Color(0xFF1E3A5F))
+                    listOf(Color(0xFF0F2647).copy(alpha = 0.22f), Color(0xFF1E3A5F).copy(alpha = 0.16f))
                 } else {
-                    listOf(Color(0xFF0EA5E9).copy(alpha = 0.22f), Color(0xFFF59E0B).copy(alpha = 0.16f))
+                    listOf(Color(0xFF0EA5E9).copy(alpha = 0.16f), Color(0xFFF59E0B).copy(alpha = 0.14f))
                 }
                 LiveWeatherVisualKind.CLEAR_NIGHT -> listOf(
-                    Color(0xFF0B1528).copy(alpha = 0.70f),
-                    Color(0xFF1E293B).copy(alpha = 0.55f)
+                    Color(0xFF0B1528).copy(alpha = 0.26f),
+                    Color(0xFF1E293B).copy(alpha = 0.20f)
                 )
                 LiveWeatherVisualKind.PARTLY_CLOUDY -> if (isNight) {
-                    listOf(Color(0xFF13233A).copy(alpha = 0.62f), Color(0xFF334155).copy(alpha = 0.36f))
+                    listOf(Color(0xFF13233A).copy(alpha = 0.24f), Color(0xFF334155).copy(alpha = 0.16f))
                 } else {
-                    listOf(Color(0xFF38BDF8).copy(alpha = 0.20f), Color(0xFF94A3B8).copy(alpha = 0.16f))
+                    listOf(Color(0xFF38BDF8).copy(alpha = 0.14f), Color(0xFF94A3B8).copy(alpha = 0.12f))
                 }
                 LiveWeatherVisualKind.OVERCAST -> listOf(
-                    Color(0xFF475569).copy(alpha = 0.28f),
-                    Color(0xFF334155).copy(alpha = 0.24f)
+                    Color(0xFF475569).copy(alpha = 0.16f),
+                    Color(0xFF334155).copy(alpha = 0.14f)
                 )
                 LiveWeatherVisualKind.FOG -> listOf(
-                    Color(0xFF64748B).copy(alpha = 0.28f),
-                    Color(0xFF94A3B8).copy(alpha = 0.22f)
+                    Color(0xFF64748B).copy(alpha = 0.16f),
+                    Color(0xFF94A3B8).copy(alpha = 0.12f)
                 )
                 LiveWeatherVisualKind.RAIN -> listOf(
-                    Color(0xFF0F2942).copy(alpha = 0.42f),
-                    Color(0xFF0284C7).copy(alpha = 0.22f)
+                    Color(0xFF0F2942).copy(alpha = 0.22f),
+                    Color(0xFF0284C7).copy(alpha = 0.16f)
                 )
                 LiveWeatherVisualKind.SNOW -> listOf(
-                    Color(0xFF1E3A5F).copy(alpha = 0.32f),
-                    Color(0xFFBAE6FD).copy(alpha = 0.20f)
+                    Color(0xFF1E3A5F).copy(alpha = 0.18f),
+                    Color(0xFFBAE6FD).copy(alpha = 0.14f)
                 )
                 LiveWeatherVisualKind.THUNDERSTORM -> listOf(
-                    Color(0xFF111827).copy(alpha = 0.65f),
-                    Color(0xFF4338CA).copy(alpha = 0.32f)
+                    Color(0xFF111827).copy(alpha = 0.26f),
+                    Color(0xFF4338CA).copy(alpha = 0.18f)
                 )
             }
             val skyBrush = Brush.horizontalGradient(

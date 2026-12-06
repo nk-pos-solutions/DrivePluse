@@ -2,7 +2,10 @@ package com.example.data.local
 
 import androidx.room.withTransaction
 import com.example.data.model.CockpitLook
+import com.example.data.model.CockpitStyle
 import com.example.data.model.CockpitWallpaper
+import com.example.data.model.DEFAULT_DASHBOARD_CARD_ORDER
+import com.example.data.model.DashboardCardType
 import com.example.data.model.DestinationCategory
 import com.example.data.model.DisplayThemeMode
 import com.example.data.model.DriveModePreference
@@ -17,6 +20,7 @@ import com.example.data.model.TelemetryCacheEntity
 import com.example.data.model.TripRecord
 import com.example.data.model.UnitSystem
 import com.example.data.model.VehicleProfile
+import com.example.data.model.serializeDashboardCardOrder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -153,6 +157,16 @@ class DriveLocalRepository(
         )
     }
 
+    suspend fun setCockpitStyle(style: CockpitStyle) {
+        val current = dao.getVehicleProfileOnce() ?: VehicleProfile()
+        dao.upsertVehicleProfile(
+            current.copy(
+                cockpitStyle = style.name,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
     suspend fun setWallpaper(wallpaper: CockpitWallpaper) {
         val current = dao.getVehicleProfileOnce() ?: VehicleProfile()
         dao.upsertVehicleProfile(
@@ -206,7 +220,8 @@ class DriveLocalRepository(
         displayThemeMode: DisplayThemeMode,
         darkMode: Boolean,
         keepScreenAwake: Boolean,
-        headlightMode: String
+        headlightMode: String,
+        cockpitStyle: CockpitStyle? = null
     ) {
         val existing = dao.getVehicleProfileOnce()
         val safeCap = tankCapacityLiters.coerceIn(10.0, 200.0)
@@ -234,6 +249,7 @@ class DriveLocalRepository(
                 timezoneId = timezoneId.trim().ifEmpty { "Asia/Colombo" }.take(40),
                 unitSystem = unitSystem.name,
                 cockpitLook = cockpitLook.name,
+                cockpitStyle = cockpitStyle?.name ?: existing?.cockpitStyle ?: CockpitStyle.CLASSIC.name,
                 wallpaperId = wallpaper.name,
                 gaugeStyle = gaugeStyle.name,
                 displayThemeMode = displayThemeMode.name,
@@ -242,9 +258,35 @@ class DriveLocalRepository(
                 headlightMode = headlightMode.trim().ifEmpty { "AUTO" },
                 speedLimitAlertEnabled = existing?.speedLimitAlertEnabled ?: true,
                 speedLimitThresholdKmh = existing?.speedLimitThresholdKmh ?: 80,
+                vehicleColorHex = existing?.vehicleColorHex ?: 0L,
+                dashboardCardOrder = existing?.dashboardCardOrder ?: DEFAULT_DASHBOARD_CARD_ORDER,
                 updatedAtMillis = System.currentTimeMillis()
             )
         )
+    }
+
+    suspend fun updateDashboardCardOrder(order: List<DashboardCardType>) {
+        database.withTransaction {
+            val current = dao.getVehicleProfileOnce() ?: VehicleProfile()
+            dao.upsertVehicleProfile(
+                current.copy(
+                    dashboardCardOrder = serializeDashboardCardOrder(order),
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun updateVehicleColor(colorHex: Long) {
+        database.withTransaction {
+            val current = dao.getVehicleProfileOnce() ?: VehicleProfile()
+            dao.upsertVehicleProfile(
+                current.copy(
+                    vehicleColorHex = colorHex,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
     }
 
     suspend fun quickAdjustFuel(deltaLiters: Double) {

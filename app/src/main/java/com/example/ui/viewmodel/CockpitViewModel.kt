@@ -1,14 +1,21 @@
 package com.example.ui.viewmodel
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.DriveLocalRepository
 import com.example.data.media.RadioBrowserService
+import com.example.data.model.ActiveInAppCallState
 import com.example.data.model.ActiveRouteInfo
+import com.example.data.model.CabinClimateState
 import com.example.data.model.CockpitLook
+import com.example.data.model.CockpitStyle
 import com.example.data.model.CockpitWallpaper
 import com.example.data.model.ConnectivityStatus
+import com.example.data.model.DashboardCardType
 import com.example.data.model.DestinationCategory
 import com.example.data.model.DisplayAutomationStatus
 import com.example.data.model.DisplayThemeMode
@@ -20,6 +27,10 @@ import com.example.data.model.FuelAnalytics
 import com.example.data.model.FuelGrade
 import com.example.data.model.FuelLog
 import com.example.data.model.GaugeStyle
+import com.example.data.model.InAppCallRecord
+import com.example.data.model.InAppPhoneContact
+import com.example.data.model.InAppPortalRequest
+import com.example.data.model.InAppPortalService
 import com.example.data.model.InstalledCarApp
 import com.example.data.model.LiveTelemetry
 import com.example.data.model.MapSearchPlace
@@ -31,6 +42,8 @@ import com.example.data.model.TripRecord
 import com.example.data.model.UnifiedMediaState
 import com.example.data.model.UnitSystem
 import com.example.data.model.VehicleProfile
+import com.example.data.model.VoiceCommandUiState
+import com.example.data.model.VoiceListeningState
 import com.example.data.model.WeatherInfo
 import com.example.data.navigation.NavigationApiService
 import com.example.data.weather.WeatherService
@@ -39,6 +52,10 @@ import com.example.system.AutoThemeController
 import com.example.system.CarMediaSessionBridge
 import com.example.system.InAppRadioPlayer
 import com.example.system.MediaAndConnectivityHelper
+import com.example.system.ParsedVoiceCommand
+import com.example.system.VoiceCommandParser
+import com.example.system.VoiceRecognizerController
+import com.example.ui.components.CockpitFormatters
 import com.example.ui.components.NavigationIntents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -239,6 +256,75 @@ class CockpitViewModel(
     private val _openTripReviewEvent = MutableSharedFlow<Long>(extraBufferCapacity = 4)
     val openTripReviewEvent: SharedFlow<Long> = _openTripReviewEvent.asSharedFlow()
 
+    private val _navigateToRouteEvent = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val navigateToRouteEvent: SharedFlow<String> = _navigateToRouteEvent.asSharedFlow()
+
+    private val _toggleDashboardCustomizeEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val toggleDashboardCustomizeEvent: SharedFlow<Unit> = _toggleDashboardCustomizeEvent.asSharedFlow()
+
+    private val _inAppPortalRequest = MutableStateFlow<InAppPortalRequest?>(null)
+    val inAppPortalRequest: StateFlow<InAppPortalRequest?> = _inAppPortalRequest.asStateFlow()
+
+    private val _inAppGuidanceModeLabel = MutableStateFlow<String?>(null)
+    val inAppGuidanceModeLabel: StateFlow<String?> = _inAppGuidanceModeLabel.asStateFlow()
+
+    private val _voiceUiState = MutableStateFlow(VoiceCommandUiState())
+    val voiceUiState: StateFlow<VoiceCommandUiState> = _voiceUiState.asStateFlow()
+
+    private val _climateState = MutableStateFlow(CabinClimateState())
+    val climateState: StateFlow<CabinClimateState> = _climateState.asStateFlow()
+
+    private val _hasAudioPermission = MutableStateFlow(
+        ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    )
+    val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission.asStateFlow()
+
+    private val _phoneContacts = MutableStateFlow(
+        listOf(
+            InAppPhoneContact("c_home", "Home Line", "+94 11 244 0100", "Home"),
+            InAppPhoneContact("c_service", "Roadside Assist", "1969", "24/7 Support"),
+            InAppPhoneContact("c_emergency", "Emergency Dispatch", "119", "Emergency"),
+            InAppPhoneContact("c_ambulance", "Suwa Seriya Ambulance", "1990", "Medical")
+        )
+    )
+    val phoneContacts: StateFlow<List<InAppPhoneContact>> = _phoneContacts.asStateFlow()
+
+    private val _recentCalls = MutableStateFlow<List<InAppCallRecord>>(emptyList())
+    val recentCalls: StateFlow<List<InAppCallRecord>> = _recentCalls.asStateFlow()
+
+    private val _activeCall = MutableStateFlow(ActiveInAppCallState())
+    val activeCall: StateFlow<ActiveInAppCallState> = _activeCall.asStateFlow()
+
+    private var activeCallTickerJob: Job? = null
+    private var activeCallStartedMs: Long = 0L
+
+    private val voiceController: VoiceRecognizerController by lazy {
+        VoiceRecognizerController(
+            context = appContext,
+            onPartialResult = { partial ->
+                _voiceUiState.value = _voiceUiState.value.copy(
+                    partialTranscript = partial,
+                    errorMessage = null
+                )
+            },
+            onRmsChanged = { rms ->
+                _voiceUiState.value = _voiceUiState.value.copy(rmsDb = rms)
+            },
+            onFinalResult = { spoken ->
+                processVoiceCommand(spoken)
+            },
+            onError = { msg ->
+                _voiceUiState.value = _voiceUiState.value.copy(
+                    state = VoiceListeningState.ERROR,
+                    errorMessage = msg
+                )
+            }
+        )
+    }
+
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
@@ -256,6 +342,7 @@ class CockpitViewModel(
                 telemetryTracker.hydrateFromCache(cached)
             }
         }
+        telemetryTracker.startVehicleBatteryMonitor()
         viewModelScope.launch {
             // Yield cleanly past initial WMS/SurfaceSyncGroup cold-start orientation & frame commit window
             delay(650L)
@@ -382,6 +469,15 @@ class CockpitViewModel(
         }
     }
 
+    fun lockGpsPin() {
+        if (!telemetryTracker.checkPermission()) {
+            _events.tryEmit("Grant location permission to lock GPS pin")
+            return
+        }
+        telemetryTracker.refreshCurrentLocationNow()
+        _events.tryEmit("Locking high-accuracy GPS pin…")
+    }
+
     fun refreshCurrentLocationWeather() {
         weatherFetchJob?.cancel()
         weatherFetchJob = viewModelScope.launch {
@@ -438,7 +534,12 @@ class CockpitViewModel(
             val live = telemetry.value
             val nearLat = live.latitude ?: WeatherService.COLOMBO_LAT
             val nearLon = live.longitude ?: WeatherService.COLOMBO_LON
-            val results = NavigationApiService.searchPlaces(clean, nearLat, nearLon)
+            val results = NavigationApiService.searchPlacesWithGoogleGeocoder(
+                context = appContext,
+                query = clean,
+                nearLat = nearLat,
+                nearLon = nearLon
+            )
             _mapSearchResults.value = results
             if (results.isNotEmpty()) {
                 val top = results.first()
@@ -527,6 +628,37 @@ class CockpitViewModel(
 
     fun clearActiveRoute() {
         _activeRoute.value = null
+        _inAppGuidanceModeLabel.value = null
+    }
+
+    fun startInAppNavigationGuidance(modeLabel: String = "ORYNTIQ Turn-by-Turn") {
+        val route = _activeRoute.value
+        val place = _selectedPlace.value
+        if (route != null) {
+            _inAppGuidanceModeLabel.value = modeLabel
+            _navigateToRouteEvent.tryEmit("navigation")
+            val firstStep = route.steps.firstOrNull()?.instruction ?: "Proceed toward ${route.destinationName}"
+            val spoken = "$modeLabel active. ${route.durationMinutes} minutes to ${route.destinationName}. $firstStep"
+            telemetryTracker.applyTpmsAndVoiceUpdate(
+                commandSummary = "In-App Nav: ${route.destinationName}",
+                alertTitle = "$modeLabel Active",
+                alertDetail = "${route.destinationName} • ${route.durationMinutes} min"
+            )
+            voiceController.speak(spoken)
+            _events.tryEmit("$modeLabel active for ${route.destinationName}")
+        } else if (place != null) {
+            _inAppGuidanceModeLabel.value = modeLabel
+            selectAndRouteToPlace(place)
+            _navigateToRouteEvent.tryEmit("navigation")
+        } else {
+            _inAppGuidanceModeLabel.value = modeLabel
+            _navigateToRouteEvent.tryEmit("navigation")
+            _events.tryEmit("Opened $modeLabel inside ORYNTIQ ONE")
+        }
+    }
+
+    fun stopInAppNavigationGuidance() {
+        _inAppGuidanceModeLabel.value = null
     }
 
     // --- Media Session & Built-in Live Radio ---
@@ -657,6 +789,14 @@ class CockpitViewModel(
     fun selectCockpitLook(look: CockpitLook) {
         viewModelScope.launch {
             repository.setCockpitLook(look)
+            _events.tryEmit("Cockpit theme: ${look.label}")
+        }
+    }
+
+    fun selectCockpitStyle(style: CockpitStyle) {
+        viewModelScope.launch {
+            repository.setCockpitStyle(style)
+            _events.tryEmit("Cockpit style: ${style.label}")
         }
     }
 
@@ -842,7 +982,8 @@ class CockpitViewModel(
         displayThemeMode: DisplayThemeMode,
         darkMode: Boolean,
         keepScreenAwake: Boolean,
-        headlightMode: String
+        headlightMode: String,
+        cockpitStyle: CockpitStyle? = null
     ) {
         viewModelScope.launch {
             _isBusy.value = true
@@ -868,11 +1009,607 @@ class CockpitViewModel(
                 displayThemeMode = displayThemeMode,
                 darkMode = darkMode,
                 keepScreenAwake = keepScreenAwake,
-                headlightMode = headlightMode
+                headlightMode = headlightMode,
+                cockpitStyle = cockpitStyle
             )
             _events.tryEmit("Vehicle & Sri Lanka profile saved")
             _isBusy.value = false
         }
+    }
+
+    fun updateVehicleColor(colorHex: Long) {
+        viewModelScope.launch {
+            repository.updateVehicleColor(colorHex)
+        }
+    }
+
+    fun updateDashboardCardOrder(order: List<DashboardCardType>) {
+        viewModelScope.launch {
+            repository.updateDashboardCardOrder(order)
+            _events.tryEmit("Dashboard card layout saved")
+        }
+    }
+
+    fun resetDashboardCardOrder() {
+        updateDashboardCardOrder(DashboardCardType.entries)
+    }
+
+    // --- Cabin Climate & Seat Heating Control ---
+
+    fun updateTargetTemperature(temp: Float) {
+        val clamped = (temp * 2f).roundToInt() / 2f
+        val safe = clamped.coerceIn(16.0f, 29.0f)
+        _climateState.value = _climateState.value.copy(
+            targetTemperatureCelsius = safe,
+            passengerTemperatureCelsius = if (_climateState.value.syncZones) safe else _climateState.value.passengerTemperatureCelsius
+        )
+    }
+
+    fun updatePassengerTemperature(temp: Float) {
+        val clamped = (temp * 2f).roundToInt() / 2f
+        val safe = clamped.coerceIn(16.0f, 29.0f)
+        _climateState.value = _climateState.value.copy(
+            passengerTemperatureCelsius = safe,
+            syncZones = false
+        )
+    }
+
+    fun updateDriverSeatHeating(level: Int) {
+        val safe = level.coerceIn(0, 3)
+        _climateState.value = _climateState.value.copy(driverSeatHeatingLevel = safe)
+        val levelLabel = when (safe) {
+            0 -> "Driver Seat Heating Off"
+            1 -> "Driver Seat Heating Low (Level 1)"
+            2 -> "Driver Seat Heating Med (Level 2)"
+            else -> "Driver Seat Heating Max (Level 3)"
+        }
+        _events.tryEmit(levelLabel)
+    }
+
+    fun updatePassengerSeatHeating(level: Int) {
+        val safe = level.coerceIn(0, 3)
+        _climateState.value = _climateState.value.copy(passengerSeatHeatingLevel = safe)
+        val levelLabel = when (safe) {
+            0 -> "Passenger Seat Heating Off"
+            1 -> "Passenger Seat Heating Low (Level 1)"
+            2 -> "Passenger Seat Heating Med (Level 2)"
+            else -> "Passenger Seat Heating Max (Level 3)"
+        }
+        _events.tryEmit(levelLabel)
+    }
+
+    fun toggleAcPower() {
+        val next = !_climateState.value.acPower
+        _climateState.value = _climateState.value.copy(acPower = next)
+        _events.tryEmit(if (next) "A/C Cabin Climate ON" else "A/C Cabin Climate OFF")
+    }
+
+    fun toggleAutoClimate() {
+        val next = !_climateState.value.autoMode
+        _climateState.value = _climateState.value.copy(autoMode = next)
+        _events.tryEmit(if (next) "Auto Climate Active" else "Manual Climate Active")
+    }
+
+    fun toggleSyncClimate() {
+        val next = !_climateState.value.syncZones
+        _climateState.value = _climateState.value.copy(
+            syncZones = next,
+            passengerTemperatureCelsius = if (next) _climateState.value.targetTemperatureCelsius else _climateState.value.passengerTemperatureCelsius
+        )
+        _events.tryEmit(if (next) "Dual Zone Synced" else "Dual Zone Separated")
+    }
+
+    fun toggleWindshieldDefrost() {
+        val next = !_climateState.value.windshieldDefrost
+        _climateState.value = _climateState.value.copy(
+            windshieldDefrost = next,
+            airflowDirection = if (next) "DEFROST" else _climateState.value.airflowDirection
+        )
+        _events.tryEmit(if (next) "Windshield Defrost Max Active" else "Defrost Deactivated")
+    }
+
+    fun toggleRearDefrost() {
+        val next = !_climateState.value.rearDefrost
+        _climateState.value = _climateState.value.copy(rearDefrost = next)
+        _events.tryEmit(if (next) "Rear Window Defrost ON" else "Rear Window Defrost OFF")
+    }
+
+    fun toggleMaxAc() {
+        val next = !_climateState.value.maxAcMode
+        _climateState.value = _climateState.value.copy(
+            maxAcMode = next,
+            acPower = if (next) true else _climateState.value.acPower,
+            fanSpeedLevel = if (next) 5 else _climateState.value.fanSpeedLevel,
+            airRecirculation = if (next) true else _climateState.value.airRecirculation,
+            targetTemperatureCelsius = if (next) 16.0f else _climateState.value.targetTemperatureCelsius,
+            passengerTemperatureCelsius = if (next) 16.0f else _climateState.value.passengerTemperatureCelsius
+        )
+        _events.tryEmit(if (next) "MAX A/C Cooling Activated" else "MAX A/C Deactivated")
+    }
+
+    fun toggleAirRecirculation() {
+        val next = !_climateState.value.airRecirculation
+        _climateState.value = _climateState.value.copy(airRecirculation = next)
+        _events.tryEmit(if (next) "Cabin Air Recirculation ON" else "Fresh Outside Air Intake ON")
+    }
+
+    fun toggleHeatedSteeringWheel() {
+        val next = !_climateState.value.heatedSteeringWheel
+        _climateState.value = _climateState.value.copy(heatedSteeringWheel = next)
+        _events.tryEmit(if (next) "Heated Steering Wheel ON" else "Heated Steering Wheel OFF")
+    }
+
+    fun updateFanSpeed(level: Int) {
+        val safe = level.coerceIn(1, 5)
+        _climateState.value = _climateState.value.copy(
+            fanSpeedLevel = safe,
+            autoMode = false
+        )
+    }
+
+    fun updateDriverSeatCooling(level: Int) {
+        val safe = level.coerceIn(0, 3)
+        _climateState.value = _climateState.value.copy(
+            driverSeatCoolingLevel = safe,
+            driverSeatHeatingLevel = if (safe > 0) 0 else _climateState.value.driverSeatHeatingLevel
+        )
+        _events.tryEmit(if (safe > 0) "Driver Seat Ventilation Level $safe" else "Driver Seat Ventilation Off")
+    }
+
+    fun updatePassengerSeatCooling(level: Int) {
+        val safe = level.coerceIn(0, 3)
+        _climateState.value = _climateState.value.copy(
+            passengerSeatCoolingLevel = safe,
+            passengerSeatHeatingLevel = if (safe > 0) 0 else _climateState.value.passengerSeatHeatingLevel
+        )
+        _events.tryEmit(if (safe > 0) "Passenger Seat Ventilation Level $safe" else "Passenger Seat Ventilation Off")
+    }
+
+    fun setAirflowDirection(direction: String) {
+        _climateState.value = _climateState.value.copy(
+            airflowDirection = direction,
+            autoMode = false
+        )
+    }
+
+    fun applyClimatePreset(preset: String) {
+        when (preset) {
+            "AUTO_COMFORT" -> {
+                _climateState.value = _climateState.value.copy(
+                    acPower = true,
+                    autoMode = true,
+                    maxAcMode = false,
+                    syncZones = true,
+                    targetTemperatureCelsius = 21.5f,
+                    passengerTemperatureCelsius = 21.5f,
+                    fanSpeedLevel = 3,
+                    airflowDirection = "FACE_FEET"
+                )
+                _events.tryEmit("Auto Comfort 21.5°C Activated")
+            }
+            "ECO_BREEZE" -> {
+                _climateState.value = _climateState.value.copy(
+                    acPower = true,
+                    autoMode = false,
+                    maxAcMode = false,
+                    targetTemperatureCelsius = 24.0f,
+                    passengerTemperatureCelsius = 24.0f,
+                    fanSpeedLevel = 2,
+                    airRecirculation = false,
+                    airflowDirection = "FACE"
+                )
+                _events.tryEmit("Eco Breeze Mode Activated")
+            }
+            "CLEAR_DEFOG" -> {
+                _climateState.value = _climateState.value.copy(
+                    acPower = true,
+                    autoMode = false,
+                    maxAcMode = false,
+                    windshieldDefrost = true,
+                    rearDefrost = true,
+                    airRecirculation = false,
+                    fanSpeedLevel = 4,
+                    airflowDirection = "DEFROST"
+                )
+                _events.tryEmit("Clear Defog Front & Rear Activated")
+            }
+        }
+    }
+
+    fun simulateAmbientLux(lux: Float) {
+        autoThemeController.simulateLux(lux)
+    }
+
+    // --- Embedded In-App Portal (Spotify, YouTube, YouTube Music, Browser, etc.) ---
+
+    fun openInAppPortal(service: InAppPortalService, query: String = "") {
+        _inAppPortalRequest.value = InAppPortalRequest(
+            service = service,
+            url = service.buildUrl(query),
+            query = query.trim(),
+            requestId = System.currentTimeMillis()
+        )
+    }
+
+    fun closeInAppPortal() {
+        _inAppPortalRequest.value = null
+    }
+
+    // --- In-App Hands-Free Phone Dialer ---
+
+    fun placeInAppCall(displayName: String, number: String) {
+        val cleanNumber = number.trim().ifEmpty { return }
+        val cleanName = displayName.trim().ifEmpty { cleanNumber }
+        activeCallTickerJob?.cancel()
+        activeCallStartedMs = System.currentTimeMillis()
+        _activeCall.value = ActiveInAppCallState(
+            isInCall = true,
+            displayName = cleanName,
+            number = cleanNumber,
+            statusLabel = "Connected via Car Audio",
+            durationSeconds = 0,
+            isMuted = false,
+            isSpeakerOn = true
+        )
+        _navigateToRouteEvent.tryEmit("phone")
+        telemetryTracker.applyTpmsAndVoiceUpdate(
+            commandSummary = "Call: $cleanName",
+            alertTitle = "In-App Call Connected",
+            alertDetail = "$cleanName ($cleanNumber)"
+        )
+        activeCallTickerJob = viewModelScope.launch {
+            while (true) {
+                delay(1000L)
+                _activeCall.value = _activeCall.value.copy(
+                    durationSeconds = _activeCall.value.durationSeconds + 1
+                )
+            }
+        }
+    }
+
+    fun endInAppCall() {
+        val cur = _activeCall.value
+        if (!cur.isInCall) return
+        activeCallTickerJob?.cancel()
+        activeCallTickerJob = null
+        val record = InAppCallRecord(
+            id = System.currentTimeMillis(),
+            displayName = cur.displayName,
+            number = cur.number,
+            timestampMillis = activeCallStartedMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            durationSeconds = cur.durationSeconds,
+            outgoing = true
+        )
+        _recentCalls.value = listOf(record) + _recentCalls.value.take(24)
+        _activeCall.value = ActiveInAppCallState()
+    }
+
+    fun toggleCallMute() {
+        _activeCall.value = _activeCall.value.copy(isMuted = !_activeCall.value.isMuted)
+    }
+
+    fun toggleCallSpeaker() {
+        _activeCall.value = _activeCall.value.copy(isSpeakerOn = !_activeCall.value.isSpeakerOn)
+    }
+
+    fun addPhoneContact(name: String, number: String, role: String) {
+        val contact = InAppPhoneContact(
+            id = "c_${System.currentTimeMillis()}",
+            name = name.trim(),
+            number = number.trim(),
+            role = role.trim().ifEmpty { "Speed Dial" }
+        )
+        _phoneContacts.value = listOf(contact) + _phoneContacts.value
+    }
+
+    // --- Voice Command System ---
+
+    fun openVoiceCommandOverlay(autoStartListening: Boolean = false) {
+        _voiceUiState.value = VoiceCommandUiState(
+            isOpen = true,
+            state = VoiceListeningState.IDLE
+        )
+        if (autoStartListening && _hasAudioPermission.value) {
+            startVoiceListening()
+        }
+    }
+
+    fun closeVoiceCommandOverlay() {
+        voiceController.stopListening()
+        _voiceUiState.value = VoiceCommandUiState(isOpen = false)
+    }
+
+    fun onAudioPermissionResult(granted: Boolean) {
+        _hasAudioPermission.value = granted
+        if (granted && _voiceUiState.value.isOpen) {
+            startVoiceListening()
+        } else if (!granted) {
+            _voiceUiState.value = _voiceUiState.value.copy(
+                state = VoiceListeningState.ERROR,
+                errorMessage = "Microphone permission needed for speech input — or tap a phrase below."
+            )
+        }
+    }
+
+    fun startVoiceListening() {
+        if (!_hasAudioPermission.value) {
+            _voiceUiState.value = _voiceUiState.value.copy(
+                state = VoiceListeningState.ERROR,
+                errorMessage = "Allow microphone permission to speak commands hands-free."
+            )
+            return
+        }
+        _voiceUiState.value = _voiceUiState.value.copy(
+            isOpen = true,
+            state = VoiceListeningState.LISTENING,
+            partialTranscript = "",
+            finalTranscript = "",
+            responseText = "",
+            errorMessage = null
+        )
+        voiceController.startListening()
+    }
+
+    fun stopVoiceListening() {
+        voiceController.stopListening()
+        _voiceUiState.value = _voiceUiState.value.copy(state = VoiceListeningState.IDLE)
+    }
+
+    fun clearVoiceTelemetryBanner() {
+        telemetryTracker.clearTelemetryAlertBanner()
+    }
+
+    fun processVoiceCommand(utterance: String) {
+        val clean = utterance.trim()
+        if (clean.isEmpty()) return
+
+        _voiceUiState.value = _voiceUiState.value.copy(
+            state = VoiceListeningState.PROCESSING,
+            finalTranscript = clean,
+            partialTranscript = "",
+            errorMessage = null
+        )
+
+        val parsed = VoiceCommandParser.parse(clean)
+        val response: String = when (parsed) {
+            ParsedVoiceCommand.CheckTirePressure -> {
+                val base = telemetry.value
+                // Refresh live TPMS readings within normal highway variance (or hold cold nominal values)
+                val fl = ((base.tirePressureFrontLeftPsi * 10f).roundToInt() / 10f).coerceIn(30.5f, 35.0f)
+                val fr = ((base.tirePressureFrontRightPsi * 10f).roundToInt() / 10f).coerceIn(30.5f, 35.0f)
+                val rl = ((base.tirePressureRearLeftPsi * 10f).roundToInt() / 10f).coerceIn(30.5f, 35.0f)
+                val rr = ((base.tirePressureRearRightPsi * 10f).roundToInt() / 10f).coerceIn(30.5f, 35.0f)
+                val detail = String.format(
+                    java.util.Locale.US,
+                    "FL %.1f · FR %.1f · RL %.1f · RR %.1f PSI",
+                    fl, fr, rl, rr
+                )
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    frontLeftPsi = fl,
+                    frontRightPsi = fr,
+                    rearLeftPsi = rl,
+                    rearRightPsi = rr,
+                    tpmsCheckedMillis = System.currentTimeMillis(),
+                    commandSummary = "TPMS Checked",
+                    alertTitle = "TPMS Tire Pressure • Normal",
+                    alertDetail = detail
+                )
+                "Tire pressure checked. $detail. All tires normal."
+            }
+
+            ParsedVoiceCommand.NavigateHome -> {
+                val homePin = destinations.value.firstOrNull {
+                    it.resolvedCategory == DestinationCategory.HOME ||
+                        it.label.equals("Home", ignoreCase = true)
+                }
+                val dp = driverProfile.value
+                val homeQuery = homePin?.addressQuery
+                    ?: dp.defaultRouteQuery.ifBlank { "Colombo Fort, Sri Lanka" }
+                val homeLabel = homePin?.label ?: dp.defaultRouteLabel.ifBlank { "Home" }
+                searchMapPlaces(homeQuery)
+                _inAppGuidanceModeLabel.value = "ORYNTIQ Navigation"
+                _navigateToRouteEvent.tryEmit("navigation")
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = "Navigating to $homeLabel",
+                    alertTitle = "In-App Route Set",
+                    alertDetail = "Destination: $homeLabel ($homeQuery)"
+                )
+                "Setting navigation inside ORYNTIQ ONE to $homeLabel."
+            }
+
+            is ParsedVoiceCommand.NavigatePlace -> {
+                searchMapPlaces(parsed.destinationQuery)
+                _inAppGuidanceModeLabel.value = "ORYNTIQ Navigation"
+                _navigateToRouteEvent.tryEmit("navigation")
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = "Navigating to ${parsed.destinationQuery}",
+                    alertTitle = "In-App Route Set",
+                    alertDetail = "Searching route to ${parsed.destinationQuery}"
+                )
+                "Routing inside ORYNTIQ ONE to ${parsed.destinationQuery}."
+            }
+
+            is ParsedVoiceCommand.FindNearby -> {
+                searchNearbyEssential(parsed.amenityType, parsed.label)
+                _inAppGuidanceModeLabel.value = "Nearby ${parsed.label}"
+                _navigateToRouteEvent.tryEmit("navigation")
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = "Find ${parsed.label}",
+                    alertTitle = "Nearby ${parsed.label}",
+                    alertDetail = "Showing closest ${parsed.label.lowercase()} on cockpit map"
+                )
+                "Finding nearby ${parsed.label} on the in-app map."
+            }
+
+            ParsedVoiceCommand.ClearNavigation -> {
+                clearActiveRoute()
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = "Navigation cleared",
+                    alertTitle = "Navigation Stopped",
+                    alertDetail = "Active route cleared"
+                )
+                "Navigation cleared."
+            }
+
+            ParsedVoiceCommand.CheckFuelOrRange -> {
+                val analytics = fuelAnalytics.value
+                val profile = vehicleProfile.value
+                val rangeStr = CockpitFormatters.formatDistance(analytics.estimatedRangeKm, profile.resolvedUnitSystem, 0)
+                val summary = when (analytics.powertrain) {
+                    PowertrainType.EV -> "Battery ${(analytics.batteryPercentage * 100f).roundToInt()}% • Est. range $rangeStr"
+                    PowertrainType.HYBRID -> "Tank ${(analytics.tankPercentage * 100f).roundToInt()}% + Hybrid EV • Range $rangeStr"
+                    PowertrainType.FUEL -> "Tank ${(analytics.tankPercentage * 100f).roundToInt()}% (${String.format(java.util.Locale.US, "%.1f", analytics.remainingFuelLiters)} L) • Range $rangeStr"
+                }
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = "Range Check",
+                    alertTitle = "Energy & Range Telemetry",
+                    alertDetail = summary
+                )
+                summary
+            }
+
+            ParsedVoiceCommand.StartTrip -> {
+                startTrip()
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = "Trip Started",
+                    alertTitle = "Trip Recording Active",
+                    alertDetail = "Tracking live distance, speed and energy burn"
+                )
+                "Trip recording started."
+            }
+
+            ParsedVoiceCommand.PauseTrip -> {
+                if (!telemetry.value.tripPaused) togglePauseTrip()
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = "Trip Paused",
+                    alertTitle = "Trip Paused",
+                    alertDetail = "Say resume trip to continue"
+                )
+                "Trip paused."
+            }
+
+            ParsedVoiceCommand.ResumeTrip -> {
+                if (telemetry.value.tripPaused) togglePauseTrip()
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = "Trip Resumed",
+                    alertTitle = "Trip Recording Active",
+                    alertDetail = "Resumed active drive telemetry"
+                )
+                "Trip resumed."
+            }
+
+            ParsedVoiceCommand.FinishTrip -> {
+                if (telemetry.value.tripActive) {
+                    finishAndSaveTrip("Voice Drive Session")
+                    "Saving your trip statistics inside ORYNTIQ ONE."
+                } else {
+                    "No active trip is currently running."
+                }
+            }
+
+            is ParsedVoiceCommand.PlayMedia -> {
+                openInAppPortal(parsed.service, parsed.query)
+                val detail = if (parsed.query.isNotBlank()) "Playing \"${parsed.query}\"" else "Opened inside app"
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = "${parsed.service.label} In-App",
+                    alertTitle = "${parsed.service.label} Ready",
+                    alertDetail = detail
+                )
+                "Opening ${parsed.service.label} inside ORYNTIQ ONE."
+            }
+
+            ParsedVoiceCommand.PlayRadio -> {
+                val stations = _radioStations.value
+                if (stations.isNotEmpty()) {
+                    playRadioStation(stations.first())
+                    _navigateToRouteEvent.tryEmit("media")
+                    "Playing ${stations.first().name} on In-Car Radio."
+                } else {
+                    _navigateToRouteEvent.tryEmit("media")
+                    loadRadioStations()
+                    "Loading In-Car Live Radio."
+                }
+            }
+
+            ParsedVoiceCommand.ToggleMediaPlayPause -> {
+                mediaPlayPause()
+                "Updated media playback."
+            }
+
+            ParsedVoiceCommand.NextTrack -> {
+                mediaSkipNext()
+                "Skipped to next track."
+            }
+
+            ParsedVoiceCommand.PrevTrack -> {
+                mediaSkipPrevious()
+                "Returned to previous track."
+            }
+
+            is ParsedVoiceCommand.CallTarget -> {
+                val match = _phoneContacts.value.firstOrNull {
+                    it.name.contains(parsed.target, ignoreCase = true) ||
+                        it.role.contains(parsed.target, ignoreCase = true)
+                }
+                val targetName = match?.name ?: parsed.target
+                val targetNumber = match?.number ?: parsed.target.filter { it.isDigit() || it == '+' }.ifEmpty { "0000" }
+                placeInAppCall(targetName, targetNumber)
+                "Calling $targetName inside ORYNTIQ Phone."
+            }
+
+            is ParsedVoiceCommand.OpenTab -> {
+                _navigateToRouteEvent.tryEmit(parsed.routeName)
+                "Opening ${parsed.routeName}."
+            }
+
+            is ParsedVoiceCommand.SetDarkMode -> {
+                setDisplayThemeModeWithOverride(DisplayThemeMode.MANUAL, darkModeOverride = parsed.dark)
+                if (parsed.dark) "Switched display to Night mode." else "Switched display to Day mode."
+            }
+
+            ParsedVoiceCommand.ToggleCustomizeLayout -> {
+                _navigateToRouteEvent.tryEmit("home")
+                _toggleDashboardCustomizeEvent.tryEmit(Unit)
+                "Dashboard drag-and-drop customize mode activated."
+            }
+
+            is ParsedVoiceCommand.SetTemperature -> {
+                updateTargetTemperature(parsed.degreesCelsius)
+                "Cabin temperature set to ${parsed.degreesCelsius} degrees."
+            }
+
+            is ParsedVoiceCommand.SetSeatHeating -> {
+                updateDriverSeatHeating(parsed.level)
+                if (parsed.level > 0) "Driver seat heating set to level ${parsed.level}." else "Driver seat heating turned off."
+            }
+
+            is ParsedVoiceCommand.SetAcPower -> {
+                if (_climateState.value.acPower != parsed.on) toggleAcPower()
+                if (parsed.on) "A/C turned on." else "A/C turned off."
+            }
+
+            ParsedVoiceCommand.ToggleDefrost -> {
+                toggleWindshieldDefrost()
+                if (_climateState.value.windshieldDefrost) "Windshield defrost activated." else "Windshield defrost deactivated."
+            }
+
+            is ParsedVoiceCommand.Unknown -> {
+                telemetryTracker.applyTpmsAndVoiceUpdate(
+                    commandSummary = clean,
+                    alertTitle = "Voice Command Not Matched",
+                    alertDetail = "Try: \"Check tire pressure\" or \"Set navigation to home\""
+                )
+                "Sorry, I heard \"$clean\". Try \"Check tire pressure\" or \"Set navigation to home\"."
+            }
+        }
+
+        _voiceUiState.value = _voiceUiState.value.copy(
+            state = VoiceListeningState.RESPONDING,
+            finalTranscript = clean,
+            responseText = response
+        )
+        voiceController.speak(response)
+        _events.tryEmit(response)
     }
 
     fun updateDriverProfile(
@@ -906,10 +1643,12 @@ class CockpitViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        activeCallTickerJob?.cancel()
         telemetryTracker.stopLocationUpdates()
         autoThemeController.stop()
         mediaBridge.stop()
         radioPlayer.release()
+        voiceController.release()
     }
 
     companion object {

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -41,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,12 +52,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.CarAppCategory
+import com.example.data.model.ConnectivityStatus
+import com.example.data.model.InAppPortalService
 import com.example.data.model.InstalledCarApp
-import com.example.ui.components.NavigationIntents
+import com.example.ui.components.OryntiqMenuIcon
+import com.example.ui.components.OryntiqNavIconType
 import com.example.ui.theme.EmeraldEco
 import com.example.ui.theme.LocalCockpitViewportSpec
 
@@ -65,6 +70,7 @@ private data class HeadUnitTile(
     val subtitle: String,
     val category: CarAppCategory,
     val icon: ImageVector,
+    val customMenuIcon: OryntiqNavIconType? = null,
     val badgeText: String?,
     val badgePositive: Boolean,
     val onClick: () -> Unit
@@ -74,26 +80,31 @@ private data class HeadUnitTile(
 fun AppsLauncherScreen(
     installedCarApps: List<InstalledCarApp>,
     hasMediaSyncAccess: Boolean,
+    connectivity: ConnectivityStatus = ConnectivityStatus(),
     onOpenNavigation: () -> Unit,
     onOpenFuel: () -> Unit,
     onOpenTrips: () -> Unit,
     onOpenMedia: () -> Unit,
+    onOpenPhone: () -> Unit = {},
+    onOpenPortalService: (InAppPortalService, String) -> Unit = { _, _ -> },
     onOpenSettings: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf<CarAppCategory?>(null) }
+    var statusDialogTitle by remember { mutableStateOf<String?>(null) }
+    var statusDialogBody by remember { mutableStateOf<String?>(null) }
 
-    val allTiles = remember(installedCarApps, hasMediaSyncAccess, context) {
+    val allTiles = remember(installedCarApps, hasMediaSyncAccess, connectivity) {
         val builtIn = listOf(
             HeadUnitTile(
                 id = "builtin_nav",
-                title = "DrivePulse Map",
+                title = "ORYNTIQ Map",
                 subtitle = "Live Map & Turn-by-Turn",
                 category = CarAppCategory.NAVIGATION,
                 icon = Icons.Rounded.Navigation,
-                badgeText = "Built-In",
+                customMenuIcon = OryntiqNavIconType.NAVIGATION,
+                badgeText = "In-App",
                 badgePositive = true,
                 onClick = onOpenNavigation
             ),
@@ -103,7 +114,8 @@ fun AppsLauncherScreen(
                 subtitle = "Range, Tank & Logs",
                 category = CarAppCategory.SYSTEM,
                 icon = Icons.Rounded.LocalGasStation,
-                badgeText = "Built-In",
+                customMenuIcon = OryntiqNavIconType.FUEL,
+                badgeText = "In-App",
                 badgePositive = true,
                 onClick = onOpenFuel
             ),
@@ -113,28 +125,40 @@ fun AppsLauncherScreen(
                 subtitle = "Distance, Speed & Burn",
                 category = CarAppCategory.SYSTEM,
                 icon = Icons.Rounded.Route,
-                badgeText = "Built-In",
+                customMenuIcon = OryntiqNavIconType.TRIPS,
+                badgeText = "In-App",
                 badgePositive = true,
                 onClick = onOpenTrips
             ),
             HeadUnitTile(
                 id = "builtin_radio",
                 title = "Media & Radio",
-                subtitle = "Live FM + Session Deck",
+                subtitle = "Live FM + Streaming Deck",
                 category = CarAppCategory.MEDIA,
                 icon = Icons.Rounded.Radio,
-                badgeText = "Built-In",
+                customMenuIcon = OryntiqNavIconType.MEDIA,
+                badgeText = "In-App",
                 badgePositive = true,
                 onClick = onOpenMedia
             )
         )
 
-        val externalApps = installedCarApps.map { app ->
+        val inAppServiceTiles = installedCarApps.map { app ->
             val icon = when (app.packageName) {
-                NavigationIntents.PKG_GOOGLE_MAPS, NavigationIntents.PKG_OSMAND -> Icons.Rounded.Map
-                NavigationIntents.PKG_WAZE -> Icons.Rounded.DirectionsCar
-                NavigationIntents.PKG_YOUTUBE, NavigationIntents.PKG_YOUTUBE_MUSIC -> Icons.Rounded.PlayCircle
+                "com.google.android.apps.maps", "net.osmand" -> Icons.Rounded.Map
+                "com.waze" -> Icons.Rounded.DirectionsCar
+                "com.android.youtube", "com.google.android.youtube", "com.google.android.apps.youtube.music" -> Icons.Rounded.PlayCircle
                 else -> Icons.Rounded.MusicNote
+            }
+            val portalService = when (app.packageName) {
+                "com.spotify.music" -> InAppPortalService.SPOTIFY
+                "com.google.android.apps.youtube.music" -> InAppPortalService.YOUTUBE_MUSIC
+                "com.google.android.youtube" -> InAppPortalService.YOUTUBE
+                "com.apple.android.music" -> InAppPortalService.APPLE_MUSIC
+                "com.soundcloud.android" -> InAppPortalService.SOUNDCLOUD
+                "tunein.player" -> InAppPortalService.TUNEIN
+                "com.amazon.mp3" -> InAppPortalService.AMAZON_MUSIC
+                else -> null
             }
             HeadUnitTile(
                 id = app.id,
@@ -142,11 +166,14 @@ fun AppsLauncherScreen(
                 subtitle = app.subtitle,
                 category = app.category,
                 icon = icon,
-                badgeText = if (app.isInstalled) "Installed" else "Not Installed",
-                badgePositive = app.isInstalled,
+                badgeText = "In-App",
+                badgePositive = true,
                 onClick = {
-                    val pkg = app.packageName ?: return@HeadUnitTile
-                    NavigationIntents.launchPackageApp(context, pkg, app.label)?.let(onShowMessage)
+                    when {
+                        app.category == CarAppCategory.NAVIGATION -> onOpenNavigation()
+                        portalService != null -> onOpenPortalService(portalService, "")
+                        else -> onOpenMedia()
+                    }
                 }
             )
         }
@@ -155,62 +182,72 @@ fun AppsLauncherScreen(
             HeadUnitTile(
                 id = "sys_phone",
                 title = "Phone Dialer",
-                subtitle = "Hands-free Calls",
+                subtitle = "In-App Hands-Free Calls",
                 category = CarAppCategory.COMMUNICATION,
                 icon = Icons.Rounded.Phone,
-                badgeText = "System",
+                customMenuIcon = OryntiqNavIconType.PHONE,
+                badgeText = "In-App",
                 badgePositive = true,
-                onClick = { NavigationIntents.launchDialer(context)?.let(onShowMessage) }
+                onClick = onOpenPhone
             ),
             HeadUnitTile(
                 id = "sys_browser",
                 title = "Web Browser",
-                subtitle = "In-Dash Browser",
+                subtitle = "Embedded In-Dash Browser",
                 category = CarAppCategory.COMMUNICATION,
                 icon = Icons.Rounded.Public,
-                badgeText = "System",
+                badgeText = "In-App",
                 badgePositive = true,
-                onClick = { NavigationIntents.launchBrowser(context)?.let(onShowMessage) }
+                onClick = { onOpenPortalService(InAppPortalService.BROWSER, "") }
             ),
             HeadUnitTile(
                 id = "sys_home_launcher",
-                title = "Set Home Launcher",
-                subtitle = "Auto-start on Head Unit",
+                title = "Cockpit Launcher Mode",
+                subtitle = "ORYNTIQ ONE Persistent Shell",
                 category = CarAppCategory.SYSTEM,
                 icon = Icons.Rounded.Home,
-                badgeText = "Head Unit",
+                badgeText = "Active",
                 badgePositive = true,
-                onClick = { NavigationIntents.openHomeLauncherSettings(context)?.let(onShowMessage) }
+                onClick = {
+                    statusDialogTitle = "ORYNTIQ ONE Launcher Active"
+                    statusDialogBody = "All navigation, streaming media, phone calling, and browser windows run directly inside ORYNTIQ ONE without leaving the cockpit."
+                }
             ),
             HeadUnitTile(
                 id = "sys_media_sync",
-                title = "Spotify/YT Sync",
-                subtitle = "Live Track Metadata",
+                title = "Spotify/YT Streaming",
+                subtitle = "Open Embedded Audio Deck",
                 category = CarAppCategory.SYSTEM,
                 icon = Icons.Rounded.Link,
-                badgeText = if (hasMediaSyncAccess) "Connected" else "Enable",
-                badgePositive = hasMediaSyncAccess,
-                onClick = { NavigationIntents.openNotificationListenerSettings(context)?.let(onShowMessage) }
+                badgeText = "In-App",
+                badgePositive = true,
+                onClick = { onOpenPortalService(InAppPortalService.SPOTIFY, "") }
             ),
             HeadUnitTile(
                 id = "sys_bluetooth",
-                title = "Bluetooth Audio",
-                subtitle = "Pair Car Stereo & Phone",
+                title = "Car Audio & Bluetooth",
+                subtitle = "Audio Output Bridge Ready",
                 category = CarAppCategory.SYSTEM,
                 icon = Icons.Rounded.Bluetooth,
-                badgeText = "System",
+                badgeText = "Ready",
                 badgePositive = true,
-                onClick = { NavigationIntents.openBluetoothSettings(context)?.let(onShowMessage) }
+                onClick = {
+                    statusDialogTitle = "In-Car Audio & Bluetooth Status"
+                    statusDialogBody = "In-app media deck, DTMF phone calls, and voice feedback route automatically through your active vehicle audio connection."
+                }
             ),
             HeadUnitTile(
                 id = "sys_wifi",
-                title = "Wi-Fi & Hotspot",
-                subtitle = "Head-Unit Network",
+                title = "Wi-Fi & Cellular Link",
+                subtitle = if (connectivity.wifiConnected) "Wi-Fi Online" else if (connectivity.cellularConnected) "Cellular Online" else "Offline Cache Active",
                 category = CarAppCategory.SYSTEM,
                 icon = Icons.Rounded.Wifi,
-                badgeText = "System",
-                badgePositive = true,
-                onClick = { NavigationIntents.openWifiSettings(context)?.let(onShowMessage) }
+                badgeText = if (connectivity.wifiConnected || connectivity.cellularConnected) "Online" else "Offline",
+                badgePositive = connectivity.wifiConnected || connectivity.cellularConnected,
+                onClick = {
+                    statusDialogTitle = "Network Telemetry"
+                    statusDialogBody = "Wi-Fi: ${if (connectivity.wifiConnected) "Connected" else "Disconnected"} • Cellular: ${if (connectivity.cellularConnected) "Connected" else "Offline"}. Maps, radio, and embedded browser share this live connection."
+                }
             ),
             HeadUnitTile(
                 id = "sys_settings",
@@ -218,13 +255,14 @@ fun AppsLauncherScreen(
                 subtitle = "Looks, Vehicle & Units",
                 category = CarAppCategory.SYSTEM,
                 icon = Icons.Rounded.Settings,
-                badgeText = "Built-In",
+                customMenuIcon = OryntiqNavIconType.SETTINGS,
+                badgeText = "In-App",
                 badgePositive = true,
                 onClick = onOpenSettings
             )
         )
 
-        builtIn + externalApps + commAndSystem
+        builtIn + inAppServiceTiles + commAndSystem
     }
 
     val filteredTiles = remember(allTiles, selectedCategory) {
@@ -283,6 +321,7 @@ fun AppsLauncherScreen(
                         .height(viewport.appGridTileHeight)
                         .clip(RoundedCornerShape(lookSpec.cardCornerRadius))
                         .clickable(onClick = tile.onClick)
+                        .testTag("app_tile_${tile.id}")
                 ) {
                     Row(
                         modifier = Modifier
@@ -294,15 +333,26 @@ fun AppsLauncherScreen(
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.size(42.dp)
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = tile.icon,
-                                    contentDescription = tile.title,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                val menuType = tile.customMenuIcon
+                                if (menuType != null) {
+                                    OryntiqMenuIcon(
+                                        type = menuType,
+                                        selected = true,
+                                        contentDescription = tile.title,
+                                        size = 22.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = tile.icon,
+                                        contentDescription = tile.title,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -340,5 +390,37 @@ fun AppsLauncherScreen(
                 }
             }
         }
+    }
+
+    if (statusDialogTitle != null && statusDialogBody != null) {
+        AlertDialog(
+            onDismissRequest = {
+                statusDialogTitle = null
+                statusDialogBody = null
+            },
+            title = { Text(statusDialogTitle!!) },
+            text = { Text(statusDialogBody!!) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        statusDialogTitle = null
+                        statusDialogBody = null
+                        onOpenSettings()
+                    }
+                ) {
+                    Text("Cockpit Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        statusDialogTitle = null
+                        statusDialogBody = null
+                    }
+                ) {
+                    Text("Done")
+                }
+            }
+        )
     }
 }

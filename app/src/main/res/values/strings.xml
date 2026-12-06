@@ -1,9 +1,10 @@
 <resources>
-    <string name="app_name">DrivePulse</string>
-    <string name="tagline_cockpit">Vehicle Infotainment &amp; Fuel Telemetry</string>
-    <string name="media_listener_service_name">DrivePulse Media Bridge</string>
+    <string name="app_name">ORYNTIQ ONE</string>
+    <string name="tagline_cockpit">Automotive Technology • Luxury Cockpit</string>
+    <string name="media_listener_service_name">ORYNTIQ ONE Media Bridge</string>
     <string name="nav_home">Home</string>
-    <string name="nav_navigation">Navigation</string>
+    <string name="nav_navigation">Map</string>
+    <string name="nav_climate">Climate</string>
     <string name="nav_fuel">Fuel</string>
     <string name="nav_trips">Trips</string>
     <string name="nav_media">Media</string>
@@ -23,4 +24,10 @@
     <string name="no_music_app">App is not installed on this unit.</string>
     <string name="no_dialer_app">No phone dialer app found.</string>
     <string name="no_browser_app">No browser app found.</string>
+    <string name="voice_command_hint">Say &quot;Check tire pressure&quot; or &quot;Set navigation to home&quot;</string>
+    <string name="voice_permission_needed">Microphone access enables hands-free voice commands.</string>
+    <string name="customize_layout">Customize</string>
+    <string name="customize_done">Done</string>
+    <string name="customize_reset">Reset</string>
+    <string name="in_app_phone_title">Hands-Free Phone</string>
 </resources>

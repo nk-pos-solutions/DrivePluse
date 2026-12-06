@@ -14,6 +14,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.example.data.model.DisplayAutomationStatus
 import com.example.data.model.DisplayThemeMode
+import com.example.data.model.TimeOfDayPhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -198,6 +199,21 @@ class AutoThemeController(
         }
     }
 
+    fun simulateLux(lux: Float) {
+        val targetDark: Boolean = when {
+            lux <= DARK_LUX_THRESHOLD -> true
+            lux >= BRIGHT_LUX_THRESHOLD -> false
+            else -> latchedSensorDark ?: false
+        }
+        latchedSensorDark = targetDark
+        val current = _environment.value
+        _environment.value = current.copy(
+            ambientLux = lux,
+            hasLightSensor = true,
+            sensorRequestsDark = targetDark
+        )
+    }
+
     private fun readSystemModeFlags(): ThemeEnvironmentState {
         val uiMode = appContext.resources.configuration.uiMode
         val nightMaskYes = (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -211,9 +227,9 @@ class AutoThemeController(
     }
 
     companion object {
-        private const val DARK_LUX_THRESHOLD = 45f
-        private const val BRIGHT_LUX_THRESHOLD = 160f
-        private const val SENSOR_STABILITY_MS = 1800L
+        private const val DARK_LUX_THRESHOLD = 40f
+        private const val BRIGHT_LUX_THRESHOLD = 110f
+        private const val SENSOR_STABILITY_MS = 1000L
         private const val DEFAULT_SUNSET_MINUTES = 18 * 60 // 18:00 SLST
         private const val SUNRISE_MINUTES = 6 * 60 // 06:00 SLST
 
@@ -253,12 +269,17 @@ class AutoThemeController(
                     val lux = env.ambientLux
                     when {
                         env.carNightModeActive -> true to "Headlights / Car Night"
-                        env.sensorRequestsDark == true && lux != null ->
-                            true to "Light Sensor (${lux.roundToInt()} lx)"
-                        env.sensorRequestsDark == true -> true to "Low Cabin Light"
+                        env.hasLightSensor && lux != null && env.sensorRequestsDark != null -> {
+                            if (env.sensorRequestsDark == true) {
+                                true to "Light Sensor (${lux.roundToInt()} lx · Soft Night)"
+                            } else {
+                                false to "Light Sensor (${lux.roundToInt()} lx · High-Contrast Day)"
+                            }
+                        }
+                        env.sensorRequestsDark == true -> true to "Low Cabin Light (Soft Night)"
                         !env.hasLightSensor && env.systemNightMaskActive ->
                             true to "Headlight / System Night"
-                        lux != null -> false to "Daylight (${lux.roundToInt()} lx)"
+                        lux != null -> false to "Daylight (${lux.roundToInt()} lx · High-Contrast Day)"
                         else -> false to "Headlights Off · Day"
                     }
                 }
@@ -267,18 +288,28 @@ class AutoThemeController(
                     val lux = env.ambientLux
                     when {
                         env.carNightModeActive -> true to "Headlights / Car Night"
+                        env.hasLightSensor && lux != null && env.sensorRequestsDark == true ->
+                            true to "Light Sensor (${lux.roundToInt()} lx · Soft Night)"
+                        env.sensorRequestsDark == true -> true to "Low Cabin Light (Soft Night)"
                         isClockNight -> true to if (isAfterSunset) {
                             "After Sunset ($sunsetLabel)"
                         } else {
                             "Night Hours (< 06:00)"
                         }
-                        env.sensorRequestsDark == true && lux != null ->
-                            true to "Light Sensor (${lux.roundToInt()} lx)"
-                        env.sensorRequestsDark == true -> true to "Low Cabin Light"
-                        lux != null -> false to "Daylight · ${lux.roundToInt()} lx"
+                        env.hasLightSensor && lux != null && env.sensorRequestsDark == false ->
+                            false to "Light Sensor (${lux.roundToInt()} lx · High-Contrast Day)"
+                        lux != null -> false to "Daylight · ${lux.roundToInt()} lx (High-Contrast Day)"
                         else -> false to "Daylight (Sunset $sunsetLabel)"
                     }
                 }
+            }
+
+            val hourOfDay = cal.get(Calendar.HOUR_OF_DAY)
+            val timeOfDayPhase = when (hourOfDay) {
+                in 5..11 -> TimeOfDayPhase.MORNING
+                in 12..16 -> TimeOfDayPhase.AFTERNOON
+                in 17..19 -> TimeOfDayPhase.EVENING
+                else -> TimeOfDayPhase.NIGHT
             }
 
             return DisplayAutomationStatus(
@@ -288,7 +319,8 @@ class AutoThemeController(
                 ambientLux = env.ambientLux,
                 hasLightSensor = env.hasLightSensor,
                 carNightModeActive = env.carNightModeActive,
-                sunsetLabel = sunsetLabel
+                sunsetLabel = sunsetLabel,
+                timeOfDayPhase = timeOfDayPhase
             )
         }
 

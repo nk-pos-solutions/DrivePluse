@@ -65,7 +65,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,7 +80,6 @@ import com.example.data.model.TripRecord
 import com.example.data.model.VehicleProfile
 import com.example.ui.components.CockpitFormatters
 import com.example.ui.components.EmbeddedCockpitMap
-import com.example.ui.components.NavigationIntents
 import com.example.ui.theme.LocalCockpitLookSpec
 import com.example.ui.theme.LocalCockpitViewportSpec
 import java.text.SimpleDateFormat
@@ -102,6 +100,9 @@ fun NavigationHubScreen(
     isCalculatingRoute: Boolean,
     destinations: List<QuickDestination>,
     trips: List<TripRecord>,
+    inAppGuidanceModeLabel: String? = null,
+    onStartInAppGuidance: (String) -> Unit = {},
+    onStopInAppGuidance: () -> Unit = {},
     onSearchPlaces: (String) -> Unit,
     onSearchNearby: (amenityType: String, label: String) -> Unit,
     onSelectPlace: (MapSearchPlace) -> Unit,
@@ -114,7 +115,6 @@ fun NavigationHubScreen(
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedSubTab by remember { mutableIntStateOf(0) } // 0=Results/Route, 1=Saved, 2=Trips
@@ -200,22 +200,10 @@ fun NavigationHubScreen(
                                             route = activeRoute,
                                             profile = profile,
                                             analytics = analytics,
-                                            onLaunchGoogleMaps = {
-                                                NavigationIntents.launchGoogleMapsNavigation(
-                                                    context,
-                                                    activeRoute.destinationName,
-                                                    activeRoute.destLat,
-                                                    activeRoute.destLon
-                                                )?.let(onShowMessage)
-                                            },
-                                            onLaunchWaze = {
-                                                NavigationIntents.launchWazeNavigation(
-                                                    context,
-                                                    activeRoute.destinationName,
-                                                    activeRoute.destLat,
-                                                    activeRoute.destLon
-                                                )?.let(onShowMessage)
-                                            },
+                                            activeGuidanceModeLabel = inAppGuidanceModeLabel,
+                                            onStartGuidance = { onStartInAppGuidance("ORYNTIQ Navigation") },
+                                            onStartTrafficMode = { onStartInAppGuidance("Traffic Guidance") },
+                                            onStopGuidance = onStopInAppGuidance,
                                             onClear = onClearRoute
                                         )
                                     }
@@ -231,13 +219,9 @@ fun NavigationHubScreen(
                                             isSelected = selectedPlace?.id == place.id,
                                             profile = profile,
                                             onRouteInApp = { onSelectPlace(place) },
-                                            onOpenGoogleMaps = {
-                                                NavigationIntents.launchGoogleMapsNavigation(
-                                                    context,
-                                                    place.name,
-                                                    place.lat,
-                                                    place.lon
-                                                )?.let(onShowMessage)
+                                            onStartGuidance = {
+                                                onSelectPlace(place)
+                                                onStartInAppGuidance("ORYNTIQ Navigation")
                                             }
                                         )
                                     }
@@ -251,9 +235,10 @@ fun NavigationHubScreen(
                                             selectedSubTab = 0
                                             onSearchPlaces(dest.addressQuery)
                                         },
-                                        onGoogleMaps = {
-                                            NavigationIntents.launchGoogleMapsNavigation(context, dest.addressQuery)
-                                                ?.let(onShowMessage)
+                                        onStartGuidance = {
+                                            selectedSubTab = 0
+                                            onSearchPlaces(dest.addressQuery)
+                                            onStartInAppGuidance("ORYNTIQ Navigation")
                                         },
                                         onTogglePin = { onTogglePin(dest) },
                                         onDelete = { onDeleteDestination(dest.id) }
@@ -289,6 +274,11 @@ fun NavigationHubScreen(
                         darkTheme = effectiveDarkMode,
                         onPlaceSelected = onSelectPlace,
                         onClearRoute = onClearRoute,
+                        onStartGoogleMaps = {
+                            if (activeRoute != null) {
+                                onStartInAppGuidance("ORYNTIQ Navigation")
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -309,6 +299,20 @@ fun NavigationHubScreen(
                         onSearchNearby = onSearchNearby
                     )
                 }
+                if (activeRoute != null) {
+                    item {
+                        ActiveRouteDetailsCard(
+                            route = activeRoute,
+                            profile = profile,
+                            analytics = analytics,
+                            activeGuidanceModeLabel = inAppGuidanceModeLabel,
+                            onStartGuidance = { onStartInAppGuidance("ORYNTIQ Navigation") },
+                            onStartTrafficMode = { onStartInAppGuidance("Traffic Guidance") },
+                            onStopGuidance = onStopInAppGuidance,
+                            onClear = onClearRoute
+                        )
+                    }
+                }
                 item {
                     Box(modifier = Modifier.fillMaxWidth().height(260.dp)) {
                         EmbeddedCockpitMap(
@@ -319,7 +323,12 @@ fun NavigationHubScreen(
                             activeRoute = activeRoute,
                             darkTheme = effectiveDarkMode,
                             onPlaceSelected = onSelectPlace,
-                            onClearRoute = onClearRoute
+                            onClearRoute = onClearRoute,
+                            onStartGoogleMaps = {
+                                if (activeRoute != null) {
+                                    onStartInAppGuidance("ORYNTIQ Navigation")
+                                }
+                            }
                         )
                     }
                 }
@@ -329,13 +338,9 @@ fun NavigationHubScreen(
                         isSelected = selectedPlace?.id == place.id,
                         profile = profile,
                         onRouteInApp = { onSelectPlace(place) },
-                        onOpenGoogleMaps = {
-                            NavigationIntents.launchGoogleMapsNavigation(
-                                context,
-                                place.name,
-                                place.lat,
-                                place.lon
-                            )?.let(onShowMessage)
+                        onStartGuidance = {
+                            onSelectPlace(place)
+                            onStartInAppGuidance("ORYNTIQ Navigation")
                         }
                     )
                 }
@@ -466,8 +471,10 @@ private fun ActiveRouteDetailsCard(
     route: ActiveRouteInfo,
     profile: VehicleProfile,
     analytics: FuelAnalytics,
-    onLaunchGoogleMaps: () -> Unit,
-    onLaunchWaze: () -> Unit,
+    activeGuidanceModeLabel: String? = null,
+    onStartGuidance: () -> Unit,
+    onStartTrafficMode: () -> Unit,
+    onStopGuidance: () -> Unit,
     onClear: () -> Unit
 ) {
     val unitSystem = profile.resolvedUnitSystem
@@ -567,25 +574,55 @@ private fun ActiveRouteDetailsCard(
                 }
             }
 
+            if (activeGuidanceModeLabel != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth().testTag("nav_active_guidance_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "$activeGuidanceModeLabel Active Inside App",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onStopGuidance,
+                            modifier = Modifier.testTag("nav_stop_guidance_button")
+                        ) {
+                            Text("Stop")
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = onLaunchGoogleMaps,
+                    onClick = onStartGuidance,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(42.dp)
+                    modifier = Modifier.weight(1f).height(42.dp).testTag("nav_in_app_guidance_button")
                 ) {
                     Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Google Maps")
+                    Text("In-App Guidance")
                 }
                 OutlinedButton(
-                    onClick = onLaunchWaze,
+                    onClick = onStartTrafficMode,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(0.8f).height(42.dp)
+                    modifier = Modifier.weight(0.8f).height(42.dp).testTag("nav_traffic_mode_button")
                 ) {
-                    Text("Waze")
+                    Text("Traffic Mode")
                 }
             }
         }
@@ -598,7 +635,7 @@ private fun SearchPlaceCard(
     isSelected: Boolean,
     profile: VehicleProfile,
     onRouteInApp: () -> Unit,
-    onOpenGoogleMaps: () -> Unit
+    onStartGuidance: () -> Unit
 ) {
     val unitSystem = profile.resolvedUnitSystem
     Card(
@@ -658,8 +695,8 @@ private fun SearchPlaceCard(
             ) {
                 Icon(Icons.Rounded.Directions, contentDescription = "Route", modifier = Modifier.size(16.dp))
             }
-            IconButton(onClick = onOpenGoogleMaps) {
-                Icon(Icons.Rounded.Navigation, contentDescription = "Launch Google Maps", tint = MaterialTheme.colorScheme.primary)
+            IconButton(onClick = onStartGuidance) {
+                Icon(Icons.Rounded.Navigation, contentDescription = "Start In-App Guidance", tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -676,9 +713,9 @@ private fun EmptyMapPromptCard() {
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text("In-Car Navigation Ready", style = MaterialTheme.typography.titleMedium)
+            Text("ORYNTIQ ONE Navigation Ready", style = MaterialTheme.typography.titleMedium)
             Text(
-                text = "Search any address above or tap Fuel, EV, or Parking to plot live stops and turn-by-turn routes directly on the cockpit map.",
+                text = "Search any address above or tap Fuel, EV, or Parking to plot live turn-by-turn routes and traffic layers right inside the cockpit.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -690,7 +727,7 @@ private fun EmptyMapPromptCard() {
 private fun DestinationListItem(
     destination: QuickDestination,
     onRouteInApp: () -> Unit,
-    onGoogleMaps: () -> Unit,
+    onStartGuidance: () -> Unit,
     onTogglePin: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -738,8 +775,8 @@ private fun DestinationListItem(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onGoogleMaps) {
-                Icon(Icons.Rounded.Navigation, contentDescription = "Google Maps", tint = MaterialTheme.colorScheme.primary)
+            IconButton(onClick = onStartGuidance) {
+                Icon(Icons.Rounded.Navigation, contentDescription = "Start In-App Guidance", tint = MaterialTheme.colorScheme.primary)
             }
             IconButton(
                 onClick = onTogglePin,

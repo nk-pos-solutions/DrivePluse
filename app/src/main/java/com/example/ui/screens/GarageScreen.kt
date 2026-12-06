@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,12 +48,14 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,9 +73,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +87,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.CockpitLook
+import com.example.data.model.CockpitStyle
 import com.example.data.model.CockpitWallpaper
 import com.example.data.model.DisplayAutomationStatus
 import com.example.data.model.DisplayThemeMode
@@ -90,13 +98,15 @@ import com.example.data.model.GaugeStyle
 import com.example.data.model.PowertrainType
 import com.example.data.model.QuickDestination
 import com.example.data.model.SRI_LANKAN_VEHICLE_BRANDS
+import com.example.data.model.TimeOfDayPhase
 import com.example.data.model.UnitSystem
 import com.example.data.model.VehiclePreset
 import com.example.data.model.VehicleProfile
+import com.example.data.model.marketColorsForVehicle
 import com.example.data.model.modelsForBrand
 import com.example.data.model.resolveVehiclePreset
 import com.example.ui.components.CircularTelemetryClusterGauge
-import com.example.ui.components.NavigationIntents
+import com.example.ui.components.DigitalSpeedometerDisplay
 import com.example.ui.components.VehicleCenterpieceStage
 import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.EmeraldEco
@@ -106,9 +116,21 @@ import com.example.ui.theme.cockpitSharedBounds
 import java.util.Locale
 import kotlin.math.roundToInt
 
-fun resolveWallpaperDrawable(wallpaper: CockpitWallpaper, darkMode: Boolean): Int = when (wallpaper) {
-    CockpitWallpaper.AUTO_SRI_LANKA ->
-        if (darkMode) R.drawable.img_srilanka_skyline_night else R.drawable.img_srilanka_coastal_day
+fun resolveWallpaperDrawable(
+    wallpaper: CockpitWallpaper,
+    darkMode: Boolean,
+    timeOfDay: TimeOfDayPhase = if (darkMode) TimeOfDayPhase.NIGHT else TimeOfDayPhase.AFTERNOON,
+    look: CockpitLook = CockpitLook.SKYLINE
+): Int = when (wallpaper) {
+    CockpitWallpaper.AUTO_SRI_LANKA -> when (timeOfDay) {
+        TimeOfDayPhase.MORNING -> if (look == CockpitLook.SKYLINE) R.drawable.img_srilanka_coastal_day else R.drawable.img_srilanka_highlands
+        TimeOfDayPhase.AFTERNOON -> R.drawable.img_srilanka_coastal_day
+        TimeOfDayPhase.EVENING -> R.drawable.img_srilanka_skyline_night
+        TimeOfDayPhase.NIGHT -> when (look) {
+            CockpitLook.SKYLINE -> R.drawable.img_srilanka_skyline_night
+            CockpitLook.SPORT, CockpitLook.CLASSIC -> R.drawable.img_cockpit_hero
+        }
+    }
     CockpitWallpaper.COLOMBO_SKYLINE -> R.drawable.img_srilanka_skyline_night
     CockpitWallpaper.COASTAL_HIGHWAY -> R.drawable.img_srilanka_coastal_day
     CockpitWallpaper.TEA_HIGHLANDS -> R.drawable.img_srilanka_highlands
@@ -165,6 +187,9 @@ fun GarageScreen(
         headlightMode: String
     ) -> Unit,
     onUpdateSpeedLimitAlert: (enabled: Boolean, thresholdKmh: Int) -> Unit = { _, _ -> },
+    onUpdateVehicleColor: (colorHex: Long) -> Unit = {},
+    onSimulateAmbientLux: (Float) -> Unit = {},
+    onSelectStyle: (CockpitStyle) -> Unit = {},
     onBackToCockpit: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -206,12 +231,14 @@ fun GarageScreen(
     var timezoneId by remember(profile.timezoneId) { mutableStateOf(profile.timezoneId) }
     var unitSystem by remember(profile.unitSystem) { mutableStateOf(profile.resolvedUnitSystem) }
     var selectedLook by remember(profile.cockpitLook) { mutableStateOf(profile.resolvedLook) }
+    var selectedStyle by remember(profile.cockpitStyle) { mutableStateOf(profile.resolvedStyle) }
     var selectedWallpaper by remember(profile.wallpaperId) { mutableStateOf(profile.resolvedWallpaper) }
     var selectedGaugeStyle by remember(profile.gaugeStyle) { mutableStateOf(profile.resolvedGaugeStyle) }
     var selectedThemeMode by remember(profile.displayThemeMode) { mutableStateOf(profile.resolvedDisplayThemeMode) }
     var darkMode by remember(profile.darkMode) { mutableStateOf(profile.darkMode) }
     var keepScreenAwake by remember(profile.keepScreenAwake) { mutableStateOf(profile.keepScreenAwake) }
     var headlightMode by remember(profile.headlightMode) { mutableStateOf(profile.headlightMode) }
+    var selectedColorHex by remember(profile.vehicleColorHex) { mutableLongStateOf(profile.vehicleColorHex) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val maxTankCap = (tankCapacityInput.toDoubleOrNull() ?: profile.tankCapacityLiters)
@@ -232,7 +259,9 @@ fun GarageScreen(
     val maxCardWidth = 1120.dp
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("garage_settings_list"),
         horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(
             horizontal = viewport.horizontalPadding,
@@ -323,6 +352,8 @@ fun GarageScreen(
                     keepScreenAwake,
                     headlightMode
                 )
+                selectedColorHex = 0L
+                onUpdateVehicleColor(0L)
                 onShowMessage("Selected ${preset.name}")
             }
 
@@ -485,6 +516,105 @@ fun GarageScreen(
 
                     BrandAndModelDropdowns(rowMode = viewport.isLandscapeSplit)
 
+                    val marketColors = remember(vehicleName) { marketColorsForVehicle(vehicleName) }
+                    val activeColorOption = remember(marketColors, selectedColorHex) {
+                        marketColors.firstOrNull { it.hex == selectedColorHex } ?: marketColors.first()
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("vehicle_color_palette_section"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Vehicle Market Color",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                            ) {
+                                Text(
+                                    text = activeColorOption.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            marketColors.forEach { option ->
+                                val isSelected = option.hex == selectedColorHex ||
+                                    (selectedColorHex == 0L && option.hex == 0L)
+                                val ringColor = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                }
+                                val checkTint = if (option.color.luminance() > 0.55f) {
+                                    Color(0xFF0F172A)
+                                } else {
+                                    Color.White
+                                }
+                                val safeTag = option.name.lowercase(Locale.ENGLISH).replace(" ", "_")
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            selectedColorHex = option.hex
+                                            onUpdateVehicleColor(option.hex)
+                                        }
+                                        .semantics { contentDescription = "Select ${option.name} paint color" }
+                                        .testTag("vehicle_color_swatch_$safeTag")
+                                ) {
+                                    Surface(
+                                        color = option.color,
+                                        shape = CircleShape,
+                                        border = BorderStroke(
+                                            width = if (isSelected) 3.dp else 1.5.dp,
+                                            color = ringColor
+                                        ),
+                                        shadowElevation = if (isSelected) 4.dp else 1.dp,
+                                        modifier = Modifier.size(if (isSelected) 38.dp else 34.dp)
+                                    ) {
+                                        if (isSelected) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = "Selected ${option.name}",
+                                                    tint = checkTint,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
                         shape = RoundedCornerShape(16.dp),
@@ -502,6 +632,7 @@ fun GarageScreen(
                             darkTheme = automationStatus.effectiveDarkMode,
                             vehicleName = vehicleName,
                             powertrainLabel = powertrainType.shortLabel,
+                            paintColorHex = selectedColorHex,
                             compact = true,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -554,16 +685,82 @@ fun GarageScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Cockpit Theme & Look",
-                        style = MaterialTheme.typography.titleLarge
+                        text = "Cockpit Style & Theme",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
                     )
+
+                    Text(
+                        text = "Cockpit Style (Home Layout)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    if (viewport.isLandscapeSplit) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(if (viewport.isCompactWidth) 8.dp else 10.dp)
+                        ) {
+                            CockpitStyle.entries.forEach { style ->
+                                CockpitStyleOptionCard(
+                                    style = style,
+                                    isSelected = selectedStyle == style,
+                                    compact = viewport.isCompactWidth || viewport.isTightHeight,
+                                    onClick = {
+                                        selectedStyle = style
+                                        onSelectStyle(style)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val styleEntries = CockpitStyle.entries
+                            for (i in styleEntries.indices step 2) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    for (j in 0..1) {
+                                        val style = styleEntries.getOrNull(i + j)
+                                        if (style != null) {
+                                            CockpitStyleOptionCard(
+                                                style = style,
+                                                isSelected = selectedStyle == style,
+                                                compact = true,
+                                                onClick = {
+                                                    selectedStyle = style
+                                                    onSelectStyle(style)
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+
+                    Text(
+                        text = "Cockpit Theme",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
                     if (viewport.isLandscapeSplit) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(if (viewport.isCompactWidth) 8.dp else 12.dp)
                         ) {
-                            CockpitLook.entries.forEach { look ->
+                            CockpitLook.entries.forEachIndexed { index, look ->
                                 CockpitLookOptionCard(
+                                    index = index + 1,
                                     look = look,
                                     isSelected = selectedLook == look,
                                     compact = viewport.isCompactWidth || viewport.isTightHeight,
@@ -580,8 +777,9 @@ fun GarageScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CockpitLook.entries.forEach { look ->
+                            CockpitLook.entries.forEachIndexed { index, look ->
                                 CockpitLookOptionCard(
+                                    index = index + 1,
                                     look = look,
                                     isSelected = selectedLook == look,
                                     compact = true,
@@ -595,105 +793,7 @@ fun GarageScreen(
                         }
                     }
 
-                    Text(
-                        text = "Background Wallpaper",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CockpitWallpaper.entries.forEach { wp ->
-                            val isSelected = selectedWallpaper == wp
-                            val previewRes = resolveWallpaperDrawable(wp, automationStatus.effectiveDarkMode)
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                ),
-                                modifier = Modifier
-                                    .width(176.dp)
-                                    .height(106.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        selectedWallpaper = wp
-                                        onSelectWallpaper(wp)
-                                    }
-                                    .testTag("wallpaper_option_${wp.name.lowercase(Locale.ENGLISH)}")
-                            ) {
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    AsyncImage(
-                                        model = remember(previewRes) {
-                                            ImageRequest.Builder(context)
-                                                .data(previewRes)
-                                                .size(352, 212)
-                                                .crossfade(true)
-                                                .build()
-                                        },
-                                        contentDescription = wp.label,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    colors = listOf(
-                                                        Color.Transparent,
-                                                        Color(0xD9080A0D)
-                                                    )
-                                                )
-                                            )
-                                    )
-                                    if (isSelected) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.primary,
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(8.dp)
-                                                .size(22.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = "Selected Wallpaper",
-                                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = wp.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = wp.description,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFD0D5DD),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -798,13 +898,13 @@ fun GarageScreen(
                             }
                         }
 
-                        // Night Palette Card (Deep Navy, Dim Red Highlights)
+                        // Night Palette Card ('Premium Obsidian', Champagne Gold Highlights)
                         Surface(
-                            color = Color(0xFF0D1424),
+                            color = Color(0xFF15171A),
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(
                                 width = if (currentIsNight) 2.dp else 1.dp,
-                                color = if (currentIsNight) Color(0xFFDC2626) else Color(0xFF1E2A42)
+                                color = if (currentIsNight) Color(0xFFC6A66B) else Color(0xFF252B32)
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -828,19 +928,19 @@ fun GarageScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.DarkMode,
                                         contentDescription = "Night Mode",
-                                        tint = Color(0xFFEF4444),
+                                        tint = Color(0xFFE2C78E),
                                         modifier = Modifier.size(20.dp)
                                     )
                                     if (currentIsNight) {
                                         Surface(
-                                            color = Color(0xFFDC2626),
+                                            color = Color(0xFFC6A66B),
                                             shape = RoundedCornerShape(50)
                                         ) {
                                             Text(
                                                 text = "ACTIVE",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
+                                                color = Color(0xFF15171A),
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                             )
                                         }
@@ -850,12 +950,12 @@ fun GarageScreen(
                                     text = "Night",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFF8FAFC)
+                                    color = Color(0xFFF3DFB7)
                                 )
                                 Text(
-                                    text = "Deep Navy · Dim Red",
+                                    text = "Obsidian · Champagne Gold",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF94A3B8)
+                                    color = Color(0xFFCDB994)
                                 )
                             }
                         }
@@ -905,54 +1005,128 @@ fun GarageScreen(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ambient_light_sensor_banner")
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Active Status: ${automationStatus.activeTriggerReason}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                val luxText = automationStatus.ambientLux?.let { "${it.roundToInt()} lx" }
-                                    ?: if (automationStatus.hasLightSensor) "Reading cabin light…" else "Clock & Car mode"
-                                val headlightText = if (automationStatus.carNightModeActive) "Headlights ON" else "Headlights OFF"
-                                Text(
-                                    text = "$headlightText • Light Sensor: $luxText • Sunset ${automationStatus.sunsetLabel}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "Active Status: ${automationStatus.activeTriggerReason}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val luxText = automationStatus.ambientLux?.let { "${it.roundToInt()} lx" }
+                                        ?: if (automationStatus.hasLightSensor) "Reading cabin light…" else "Clock & Car mode"
+                                    val headlightText = if (automationStatus.carNightModeActive) "Headlights ON" else "Headlights OFF"
+                                    Text(
+                                        text = "$headlightText • Light Sensor: $luxText • ${automationStatus.timeOfDayPhase.label} • Sunset ${automationStatus.sunsetLabel}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    color = if (automationStatus.effectiveDarkMode) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = if (automationStatus.effectiveDarkMode) "NIGHT" else "DAY",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (automationStatus.effectiveDarkMode) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                            )
+
+                            // Interactive Ambient Light Sensor Live Testing Slider
+                            var simLux by remember(automationStatus.ambientLux) {
+                                mutableFloatStateOf(
+                                    automationStatus.ambientLux ?: if (automationStatus.effectiveDarkMode) 15f else 280f
                                 )
                             }
                             Surface(
-                                color = if (automationStatus.effectiveDarkMode) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                },
-                                shape = RoundedCornerShape(50)
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = if (automationStatus.effectiveDarkMode) "NIGHT" else "DAY",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (automationStatus.effectiveDarkMode) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    },
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Ambient Light Sensor Testing",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "${simLux.roundToInt()} lx • ${if (simLux < 40f) "Night (<40 lx)" else if (simLux >= 110f) "Day (>=110 lx)" else "Hysteresis"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Slider(
+                                        value = simLux,
+                                        onValueChange = { newVal ->
+                                            simLux = newVal
+                                            onSimulateAmbientLux(newVal)
+                                        },
+                                        valueRange = 0f..500f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = MaterialTheme.colorScheme.primary,
+                                            activeTrackColor = MaterialTheme.colorScheme.primary
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 36.dp)
+                                            .testTag("garage_ambient_lux_slider")
+                                    )
+                                }
                             }
                         }
                     }
@@ -1024,11 +1198,11 @@ fun GarageScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Circular Gauge Style",
+                                text = "Telemetry Gauge Style",
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Text(
-                                text = "Choose the instrument style for speed and RPM dials",
+                                text = "Switch home speedometer between Circular dials and Digit Telemetry",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1067,19 +1241,33 @@ fun GarageScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    CircularTelemetryClusterGauge(
-                                        speedKmh = 84f,
-                                        rpm = 3850,
-                                        maxRpm = 7000,
-                                        gearLabel = "D4",
-                                        unitSystem = unitSystem,
-                                        look = selectedLook,
-                                        gaugeStyle = selectedGaugeStyle,
-                                        powertrain = powertrainType,
-                                        maxDiameterOverride = if (viewport.isCompactWidth) 124.dp else 140.dp
-                                    )
+                                    if (selectedGaugeStyle.isCircular) {
+                                        CircularTelemetryClusterGauge(
+                                            speedKmh = 84f,
+                                            rpm = 3850,
+                                            maxRpm = 7000,
+                                            gearLabel = "D4",
+                                            unitSystem = unitSystem,
+                                            look = selectedLook,
+                                            gaugeStyle = selectedGaugeStyle,
+                                            powertrain = powertrainType,
+                                            maxDiameterOverride = if (viewport.isCompactWidth) 124.dp else 140.dp
+                                        )
+                                    } else {
+                                        DigitalSpeedometerDisplay(
+                                            speedKmh = 84f,
+                                            unitSystem = unitSystem,
+                                            powertrain = powertrainType,
+                                            rpm = 3850,
+                                            gearLabel = "D4",
+                                            compactPreview = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(126.dp)
+                                        )
+                                    }
                                     Text(
-                                        text = "Live Preview",
+                                        text = if (selectedGaugeStyle.isCircular) "Circular Preview" else "Digit Preview",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1136,17 +1324,31 @@ fun GarageScreen(
                                         .padding(vertical = 10.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    CircularTelemetryClusterGauge(
-                                        speedKmh = 84f,
-                                        rpm = 3850,
-                                        maxRpm = 7000,
-                                        gearLabel = "D4",
-                                        unitSystem = unitSystem,
-                                        look = selectedLook,
-                                        gaugeStyle = selectedGaugeStyle,
-                                        powertrain = powertrainType,
-                                        maxDiameterOverride = 136.dp
-                                    )
+                                    if (selectedGaugeStyle.isCircular) {
+                                        CircularTelemetryClusterGauge(
+                                            speedKmh = 84f,
+                                            rpm = 3850,
+                                            maxRpm = 7000,
+                                            gearLabel = "D4",
+                                            unitSystem = unitSystem,
+                                            look = selectedLook,
+                                            gaugeStyle = selectedGaugeStyle,
+                                            powertrain = powertrainType,
+                                            maxDiameterOverride = 136.dp
+                                        )
+                                    } else {
+                                        DigitalSpeedometerDisplay(
+                                            speedKmh = 84f,
+                                            unitSystem = unitSystem,
+                                            powertrain = powertrainType,
+                                            rpm = 3850,
+                                            gearLabel = "D4",
+                                            compactPreview = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(128.dp)
+                                        )
+                                    }
                                 }
                             }
                             GaugeStyle.entries.forEach { style ->
@@ -1563,7 +1765,7 @@ fun GarageScreen(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "Configure DrivePulse as your car's default Home launcher and sync live track info from Spotify and YouTube Music.",
+                        text = "Configure ORYNTIQ ONE as your car's default Home launcher and sync live track info from Spotify and YouTube Music.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1573,18 +1775,18 @@ fun GarageScreen(
                     ) {
                         FilledTonalButton(
                             onClick = {
-                                NavigationIntents.openHomeLauncherSettings(context)?.let(onShowMessage)
+                                onShowMessage("ORYNTIQ ONE in-app cockpit shell active — no external handoffs")
                             },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f).height(48.dp)
                         ) {
                             Icon(Icons.Rounded.Home, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Set Home Launcher", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Cockpit Launcher", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         FilledTonalButton(
                             onClick = {
-                                NavigationIntents.openNotificationListenerSettings(context)?.let(onShowMessage)
+                                onShowMessage("Embedded Spotify, YouTube Music & YouTube deck active inside ORYNTIQ ONE")
                             },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f).height(48.dp)
@@ -1592,11 +1794,11 @@ fun GarageScreen(
                             Icon(
                                 Icons.Rounded.Link,
                                 contentDescription = null,
-                                tint = if (hasMediaSyncAccess) EmeraldEco else MaterialTheme.colorScheme.primary
+                                tint = EmeraldEco
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                if (hasMediaSyncAccess) "Media Sync: ON" else "Enable Media Sync",
+                                "Media Deck: ON",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1608,7 +1810,7 @@ fun GarageScreen(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                NavigationIntents.openBluetoothSettings(context)?.let(onShowMessage)
+                                onShowMessage("Bluetooth & Hands-Free Call audio bridged inside ORYNTIQ ONE")
                             },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f).height(46.dp)
@@ -1619,14 +1821,14 @@ fun GarageScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                NavigationIntents.openWifiSettings(context)?.let(onShowMessage)
+                                onShowMessage("Connected head-unit Wi-Fi & Cellular link active")
                             },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f).height(46.dp)
                         ) {
                             Icon(Icons.Rounded.Wifi, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Wi-Fi Settings", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Wi-Fi Telemetry", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1636,13 +1838,219 @@ fun GarageScreen(
 }
 
 @Composable
+private fun CockpitStyleOptionCard(
+    style: CockpitStyle,
+    isSelected: Boolean,
+    compact: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+    Surface(
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            width = if (isSelected) 1.8.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        ),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("cockpit_style_option_${style.name.lowercase(Locale.ENGLISH)}")
+    ) {
+        Column(
+            modifier = Modifier.padding(if (compact) 10.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = style.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Selected Style",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            // Mini proportional 3-partition wireframe diagram
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f))
+                    .padding(4.dp)
+            ) {
+                when (style) {
+                    CockpitStyle.DYNAMIC -> {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.285f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(activeColor.copy(alpha = 0.32f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.43f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(activeColor.copy(alpha = 0.55f))
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.285f)
+                                    .fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(activeColor.copy(alpha = 0.32f)))
+                                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(activeColor.copy(alpha = 0.32f)))
+                                Box(Modifier.weight(1.3f).fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(activeColor.copy(alpha = 0.42f)))
+                            }
+                        }
+                    }
+                    CockpitStyle.PREMIUM -> {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.285f)
+                                    .fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(activeColor.copy(alpha = 0.25f)))
+                                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(activeColor.copy(alpha = 0.38f)))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.43f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(activeColor.copy(alpha = 0.55f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.285f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(activeColor.copy(alpha = 0.32f))
+                            )
+                        }
+                    }
+                    CockpitStyle.CALM -> {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.285f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(activeColor.copy(alpha = 0.35f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.43f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(activeColor.copy(alpha = 0.55f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.285f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(activeColor.copy(alpha = 0.24f))
+                            )
+                        }
+                    }
+                    CockpitStyle.CLASSIC -> {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.40f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(activeColor.copy(alpha = 0.45f))
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.60f)
+                                    .fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Box(Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(3.dp)).background(activeColor.copy(alpha = 0.32f)))
+                                    Box(Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(3.dp)).background(activeColor.copy(alpha = 0.32f)))
+                                }
+                                Row(
+                                    modifier = Modifier.weight(1.3f).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Box(Modifier.weight(0.32f).fillMaxSize().clip(RoundedCornerShape(3.dp)).background(activeColor.copy(alpha = 0.30f)))
+                                    Box(Modifier.weight(0.68f).fillMaxSize().clip(RoundedCornerShape(3.dp)).background(activeColor.copy(alpha = 0.45f)))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = style.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun CockpitLookOptionCard(
+    index: Int,
     look: CockpitLook,
     isSelected: Boolean,
     compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val swatches = when (look) {
+        CockpitLook.SKYLINE -> listOf(Color(0xFF15171A), Color(0xFFF7F5F0), Color(0xFFD4AF37))
+        CockpitLook.SPORT -> listOf(Color(0xFF0E1116), Color(0xFFE6E8EC), Color(0xFFE11D48), Color(0xFFD4AF37))
+        CockpitLook.CLASSIC -> listOf(Color(0xFF0E1013), Color(0xFFF9F9F6), Color(0xFFD4AF37))
+    }
+
     Surface(
         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
         else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1653,26 +2061,61 @@ private fun CockpitLookOptionCard(
             else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
         ),
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
+            .testTag("cockpit_look_option_${look.name.lowercase(Locale.ENGLISH)}")
     ) {
         Column(
             modifier = Modifier.padding(if (compact) 10.dp else 14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = String.format(Locale.US, "%02d. %s", index, look.label),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    swatches.forEach { dotColor ->
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                    }
+                }
+            }
             Text(
-                text = "• ${look.label}",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isSelected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurface,
+                text = "— ${look.tagline} —",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = look.description,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (compact) 2 else 4,
+                maxLines = if (compact) 2 else 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Personality: ${look.personality}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1721,13 +2164,34 @@ private fun GaugeStyleOptionCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Selected Gauge Style",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        color = if (style.isCircular) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.78f)
+                        },
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = if (style.isCircular) "CIRCULAR" else "DIGIT",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Selected Gauge Style",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
             Text(

@@ -120,7 +120,7 @@ object QrReportExporter {
         val currency = profile.currencySymbol.trim().ifBlank { "Rs." }
 
         val sb = StringBuilder()
-        sb.appendLine("DRIVEPULSE FUEL & CHARGING REPORT")
+        sb.appendLine("ORYNTIQ ONE FUEL & CHARGING REPORT")
         sb.appendLine("Vehicle: ${profile.vehicleName.ifBlank { "Vehicle" }} (${powertrain.label})")
         sb.appendLine("Generated: ${dateFmt.format(Date())} ${timeFmt.format(Date())}")
         sb.appendLine(
@@ -263,7 +263,7 @@ object QrReportExporter {
         }
 
         return wrapReportHtml(
-            pageTitle = "DrivePulse Fuel & Charging Report",
+            pageTitle = "ORYNTIQ ONE Fuel & Charging Report",
             subtitle = "${profile.vehicleName.ifBlank { "Vehicle" }} (${powertrain.label}) • Generated ${dateFmt.format(Date())} ${timeFmt.format(Date())}",
             summaryCardsHtml = summaryCards,
             bodySectionsHtml = sectionsHtml
@@ -282,7 +282,7 @@ object QrReportExporter {
         val currency = profile.currencySymbol.trim().ifBlank { "Rs." }
 
         val sb = StringBuilder()
-        sb.appendLine("DRIVEPULSE TRIPS REPORT")
+        sb.appendLine("ORYNTIQ ONE TRIPS REPORT")
         sb.appendLine("Vehicle: ${profile.vehicleName.ifBlank { "Vehicle" }} (${powertrain.label})")
         sb.appendLine("Generated: ${dateFmt.format(Date())} ${timeFmt.format(Date())}")
 
@@ -434,7 +434,7 @@ object QrReportExporter {
         }
 
         return wrapReportHtml(
-            pageTitle = "DrivePulse Trips Telemetry Report",
+            pageTitle = "ORYNTIQ ONE Trips Telemetry Report",
             subtitle = "${profile.vehicleName.ifBlank { "Vehicle" }} (${powertrain.label}) • Generated ${dateFmt.format(Date())} ${timeFmt.format(Date())}",
             summaryCardsHtml = summaryCards,
             bodySectionsHtml = sectionsHtml
@@ -456,7 +456,7 @@ object QrReportExporter {
 
         val sb = StringBuilder()
         sb.appendLine("========================================")
-        sb.appendLine("DRIVEPULSE VEHICLE TELEMETRY REPORT")
+        sb.appendLine("ORYNTIQ ONE VEHICLE TELEMETRY REPORT")
         sb.appendLine("========================================")
         sb.appendLine("Vehicle: ${profile.vehicleName.ifBlank { "Vehicle" }} (${powertrain.label})")
         sb.appendLine("Generated: ${dateFmt.format(Date())} ${timeFmt.format(Date())}")
@@ -546,7 +546,7 @@ object QrReportExporter {
         }
 
         sb.appendLine("========================================")
-        sb.appendLine("DrivePulse Telemetry • Saved locally in Room")
+        sb.appendLine("ORYNTIQ ONE Telemetry • Saved locally in Room")
         return sb.toString()
     }
 
@@ -640,7 +640,7 @@ object QrReportExporter {
         }
 
         return wrapReportHtml(
-            pageTitle = "DrivePulse Complete Telemetry Report",
+            pageTitle = "ORYNTIQ ONE Complete Telemetry Report",
             subtitle = "${profile.vehicleName.ifBlank { "Vehicle" }} (${powertrain.label}) • Generated ${dateFmt.format(Date())} ${timeFmt.format(Date())}",
             summaryCardsHtml = summaryCards,
             bodySectionsHtml = bodyHtml
@@ -834,7 +834,7 @@ object QrReportExporter {
                     }
 
                     canvas.drawText(
-                        "DrivePulse Cockpit Report  •  Page $pageNum  •  Width ${contentWidth.toInt()}pt",
+                        "ORYNTIQ ONE Cockpit Report  •  Page $pageNum  •  Width ${contentWidth.toInt()}pt",
                         marginX,
                         pageHeight - 20f,
                         footerPaint
@@ -947,7 +947,7 @@ object QrReportExporter {
         pdfBytes: ByteArray
     ): Pair<File, File> {
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val safeBase = baseFileName.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "drivepulse_report" }
+        val safeBase = baseFileName.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "oryntiq_one_report" }
         val htmlFile = File(dir, "$safeBase.html")
         val pdfFile = File(dir, "$safeBase.pdf")
         htmlFile.writeText(htmlContent, StandardCharsets.UTF_8)
@@ -976,7 +976,7 @@ object QrReportExporter {
     }
 
     fun generateQrCodeBitmap(content: String, sizePx: Int = 640): Bitmap? {
-        val safeContent = compactReportForQr(content).ifBlank { "DrivePulse Empty Report" }
+        val safeContent = compactReportForQr(content).ifBlank { "ORYNTIQ ONE Empty Report" }
         return encodeQrMatrix(safeContent, sizePx, ErrorCorrectionLevel.L)
     }
 
